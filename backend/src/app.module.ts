@@ -5,6 +5,7 @@ import { AppService } from "./app.service";
 import { AuthModule } from "./auth/auth.module";
 import { validateAuthEnv } from "./auth/auth.config";
 import { PrismaModule } from "./prisma/prisma.module";
+import { ProductsModule } from "./products/products.module";
 import { QueueModule } from "./queue/queue.module";
 import { RbacModule } from "./rbac/rbac.module";
 import { RedisModule } from "./redis/redis.module";
@@ -34,6 +35,8 @@ import { validateMeilisearchEnv } from "./search/meilisearch.config";
     RbacModule,
     // M06-02: Roles CRUD endpoints (6 operations, RB-15).
     RolesModule,
+    // M03-01: Products endpoints (7 operations: 5 admin + 2 public).
+    ProductsModule,
   ],
   controllers: [AppController],
   providers: [AppService],
