@@ -53,7 +53,9 @@ Refresh Token, RBAC nền tảng, CI/CD, môi trường Dev/Staging/Production.
 
 ## M05 — E-commerce & Order Management (tuần 9–12) — 10 task, BACKLOG
 
-## M06 — Admin & Dynamic RBAC (tuần 10–13) — 9 task, BACKLOG
+## M06 — Admin & Dynamic RBAC (tuần 10–13) — 9 task, IN_PROGRESS 1/9, BACKLOG 8/9
+
+- **M06-02 Pha 1 Backend ACCEPTED — ChatGPT ACCEPT Stage 2 Revision 02 28/11/2026 ~20:32 (commit 64272e7, parent 733d46e; Stage 1 ACCEPTED Revision 02, commit 8d30f7c)** — Task Brief `tasks/M06-02.md`; branch `feature/M06-02-roles-crud` (base `e7c1b77` = M02-06 head, chưa merge PR #3). Pha 1: 6 endpoint Roles CRUD (GET/POST /roles, PATCH/DELETE /roles/{roleId}, GET/PUT /roles/{roleId}/permissions) + DTO, authorization, audit, userCount, 39 code. Revision 01 (eb8be1d) NOT ACCEPTED — 1 lỗi ETag check-then-delegate gây race (AC-06/AC-10 FAIL). Revision 02 (733d46e, 64272e7) FIX-ETAG-01/02/03 PASS: precondition `If-Match` trong transaction sau `SELECT ... FOR UPDATE`; e2e xác định đúng 1×200 + 1×412, ma trận cuối đúng bằng ma trận request thắng, đúng 1 audit; hồi quy PATCH-stale-etag → 412 + audit failure rollback; sửa response etag tính trên full matrix 39 code (chained PUT → 200). Kiểm tra thật trên 64272e7 (main agent chạy lại): full e2e 11 suite / 204 test PASS trong 275.69s, roles e2e 29/29 (×3 lần), unit 153/153, typecheck/lint/test/build 9/9, 9/9, 9/9, 5/5; Docker runtime UNVERIFIED, CI chưa chạy. M06-02 IN_PROGRESS — AC-13/14/15 (Pha 2 UI) NOT RUN, chờ M03-01; release gate M06-08 CLOSED.
 
 ## M07 — CMS & AI SEO (tuần 12–15) — 10 task, BACKLOG
 
