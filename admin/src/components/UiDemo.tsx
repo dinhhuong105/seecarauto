@@ -45,7 +45,7 @@ export function UiDemo() {
 
       {toast ? (
         <div className="mt-4 max-w-md">
-          <Toast kind="success" message={toast} onClose={() => setToast(null)} />
+          <Toast kind="success" title={toast} onClose={() => setToast(null)} />
         </div>
       ) : null}
 
