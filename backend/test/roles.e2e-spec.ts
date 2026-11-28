@@ -6,7 +6,10 @@ import * as request from "supertest";
 import { AppModule } from "../src/app.module";
 import { configureApp } from "../src/app-setup";
 import { PasswordService } from "../src/auth/password.service";
-import { permissionsCacheKey } from "../src/permissions/permission.service";
+import {
+  PermissionService,
+  permissionsCacheKey,
+} from "../src/permissions/permission.service";
 import { PrismaService } from "../src/prisma/prisma.service";
 import { CacheService } from "../src/redis/cache.service";
 import { RedisService } from "../src/redis/redis.service";
@@ -50,6 +53,7 @@ describe("Roles CRUD (e2e)", () => {
   let redis: RedisService;
   let cache: CacheService;
   let passwords: PasswordService;
+  let permissions: PermissionService;
   let rbac: RbacService;
   let roles: RolesService;
 
@@ -65,6 +69,7 @@ describe("Roles CRUD (e2e)", () => {
     redis = app.get(RedisService);
     cache = app.get(CacheService);
     passwords = app.get(PasswordService);
+    permissions = app.get(PermissionService);
     rbac = app.get(RbacService);
     roles = app.get(RolesService);
   });
@@ -518,6 +523,38 @@ describe("Roles CRUD (e2e)", () => {
       expect(audits[0].entityId).toBe(role.id);
       // The new permission is effective immediately (cache invalidated).
       expect((await req("get", "/roles", targetToken)).status).toBe(200);
+
+      // The PUT response etag is the committed state's etag: chaining
+      // another PUT with it must succeed (FIX-ETAG-02 — the Revision 01
+      // response etag was hashed over the submitted items only, so it
+      // did not match the GET etag and a chained PUT wrongly got 412).
+      const chained = await req("put", `/roles/${role.id}/permissions`, token)
+        .set("If-Match", ok.headers["etag"] as string)
+        .send({ permissions: MATRIX_A });
+      expect(chained.status).toBe(200);
+      expect(chained.headers["etag"]).not.toBe(ok.headers["etag"]);
+    });
+
+    it("etag goes stale after a PATCH of the role -> 412; fresh etag still works (FIX-ETAG-03)", async () => {
+      const { token } = await fullAdmin();
+      const role = await createRolePrisma(freshRoleName());
+      const etag = await getMatrixEtag(role.id, token);
+      // PATCH moves updatedAt, so the pre-PATCH etag must die with it
+      // (accepted conservative behaviour, API_SPEC §15).
+      await req("patch", `/roles/${role.id}`, token).send({
+        name: "renamed",
+      });
+      const stale = await req("put", `/roles/${role.id}/permissions`, token)
+        .set("If-Match", etag)
+        .send({ permissions: MATRIX_A });
+      expect(stale.status).toBe(412);
+      expect(stale.body.error).toBe("PRECONDITION_FAILED");
+      const fresh = await getMatrixEtag(role.id, token);
+      expect(fresh).not.toBe(etag);
+      const ok = await req("put", `/roles/${role.id}/permissions`, token)
+        .set("If-Match", fresh)
+        .send({ permissions: MATRIX_A });
+      expect(ok.status).toBe(200);
     });
 
     it("unknown code -> 400 UNKNOWN_PERMISSION; duplicate -> 400 DUPLICATE_PERMISSION; 404/403", async () => {
@@ -640,7 +677,7 @@ describe("Roles CRUD (e2e)", () => {
     });
 
     it("audit failure rolls back the whole mutation (ghost actor)", async () => {
-      await fullAdmin();
+      const { token } = await fullAdmin();
       const ghostActor = randomUUID();
       // Create with an actorId that has no user row: the audit insert
       // violates its FK, so the transaction must roll back entirely.
@@ -662,6 +699,31 @@ describe("Roles CRUD (e2e)", () => {
         await prisma.role.findUnique({ where: { id: role.id } }),
       ).not.toBeNull();
       expect(await prisma.auditLog.count()).toBe(0);
+
+      // Same for PUT matrix (FIX-ETAG-03): the audit insert fails
+      // inside the same transaction, so the matrix must stay untouched
+      // and no role.permissions_updated row may exist.
+      const role2 = await createRolePrisma(freshRoleName());
+      await grantRolePermission(role2.id, "products.view");
+      const etag2 = await getMatrixEtag(role2.id, token);
+      await expect(
+        roles.updateRolePermissions(
+          role2.id,
+          [{ module: "roles", action: "view", granted: true }],
+          etag2,
+          ghostActor,
+        ),
+      ).rejects.toMatchObject({ status: 503 });
+      expect(
+        await prisma.rolePermission.count({
+          where: { roleId: role2.id },
+        }),
+      ).toBe(1);
+      expect(
+        await prisma.auditLog.count({
+          where: { action: "role.permissions_updated" },
+        }),
+      ).toBe(0);
     });
   });
 
@@ -797,9 +859,16 @@ describe("Roles CRUD (e2e)", () => {
   // ------------------------------------------------- AC-10 concurrency
 
   describe("AC-10 concurrency", () => {
-    it("two concurrent PUTs (same etag): final matrix is exactly one of the two, never a mix", async () => {
+    it("two concurrent PUTs (same etag): exactly one 200 + one 412; final matrix is the winner's (FIX-ETAG-02)", async () => {
       const { token } = await fullAdmin();
       const role = await createRolePrisma(freshRoleName());
+      // A holder whose cached permissions prove the winner's
+      // invalidation (and only the winner's) took effect.
+      const target = await createUser(freshUsername());
+      await prisma.userRole.create({
+        data: { userId: target.id, roleId: role.id },
+      });
+      expect(await permissions.resolvePermissions(target.id)).toEqual([]);
       const etag = await getMatrixEtag(role.id, token);
       const put = (
         matrix: { module: string; action: string; granted: boolean }[],
@@ -808,27 +877,38 @@ describe("Roles CRUD (e2e)", () => {
           .set("If-Match", etag)
           .send({ permissions: matrix });
       const [a, b] = await Promise.all([put(MATRIX_A), put(MATRIX_B)]);
-      // Both read the same etag before either wrote: each is 200 or 412
-      // (the second writer loses the optimistic race); at least one wins.
-      expect([a.status, b.status].every((s) => s === 200 || s === 412)).toBe(
-        true,
-      );
-      expect([a.status, b.status]).toContain(200);
+      // Deterministic: the atomic If-Match check inside the locked
+      // transaction guarantees exactly one winner (200) and one loser
+      // (412) — never two 200s.
+      expect([a.status, b.status].sort()).toEqual([200, 412]);
+      const winner = a.status === 200 ? a : b;
+      const loser = a.status === 200 ? b : a;
+      expect(loser.body.error).toBe("PRECONDITION_FAILED");
+      // Final matrix is exactly the winner's matrix, never a mix.
       const after = await req("get", `/roles/${role.id}/permissions`, token);
-      const granted = after.body.data.permissions.filter(
-        (p: { granted: boolean }) => p.granted,
-      );
-      expect(granted).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ module: "products" }),
-        ]),
-      );
-      expect(granted).toHaveLength(1);
-      expect(["view", "create"]).toContain(granted[0].action);
+      expect(
+        after.body.data.permissions.filter(
+          (p: { granted: boolean }) => p.granted,
+        ),
+      ).toEqual(winner.body.data.permissions);
+      // The re-read etag is the winner's response etag.
+      expect(after.headers["etag"]).toBe(winner.headers["etag"]);
+      // Exactly one audit row: the loser wrote nothing.
       const audits = await prisma.auditLog.findMany({
         where: { action: "role.permissions_updated" },
       });
-      expect(audits.length).toBeGreaterThanOrEqual(1);
+      expect(audits).toHaveLength(1);
+      expect(audits[0].after).toEqual({
+        permissions: winner.body.data.permissions,
+      });
+      // The loser changed no cache either: the holder sees the
+      // winner's permissions (the stale empty set was invalidated
+      // once, by the winner).
+      expect(await permissions.resolvePermissions(target.id)).toEqual(
+        winner.body.data.permissions.map(
+          (p: { module: string; action: string }) => `${p.module}.${p.action}`,
+        ),
+      );
     });
 
     it("two concurrent PATCHes: last-write-wins, both audited", async () => {

@@ -481,10 +481,14 @@ export class RolesService {
    * transaction anymore. No second audit row: replaceRolePermissions
    * already writes `role.permissions_updated`.
    *
-   * The response etag is computed from the `updatedAt` read by the
-   * precondition under the lock (the replace never touches the roles
-   * row, so it stays valid) + the committed matrix — no post-replace
-   * re-read, so a concurrent delete landing in between cannot turn a
+   * The response etag is computed from the `updatedAt` + catalog
+   * captured by the precondition under the lock (the replace never
+   * touches the roles row, so they stay valid) and the FULL committed
+   * matrix (all catalog codes, ungranted -> false) — so it equals the
+   * etag a subsequent GET returns and can be used for the next PUT.
+   * Hashing only the submitted items (Revision 01) gave a different
+   * etag than GET and wrongly 412'd a chained PUT. No post-replace
+   * re-read: a concurrent delete landing in between cannot turn a
    * committed PUT into a 500.
    */
   async updateRolePermissions(
@@ -499,6 +503,7 @@ export class RolesService {
       throw RbacException.preconditionFailed();
     }
     let lockedUpdatedAt: Date | undefined;
+    let lockedCatalog: string[] | undefined;
     const result = await this.rbac.replaceRolePermissions(
       roleId,
       items,
@@ -514,6 +519,7 @@ export class RolesService {
           }
           lockedUpdatedAt = locked.updatedAt;
           const catalog = await this.permissions.getCatalogCodes();
+          lockedCatalog = catalog;
           const rows = await tx.rolePermission.findMany({
             where: { roleId },
             include: { permission: true },
@@ -525,7 +531,7 @@ export class RolesService {
         },
       },
     );
-    if (lockedUpdatedAt === undefined) {
+    if (lockedUpdatedAt === undefined || lockedCatalog === undefined) {
       // The real RbacService always runs the precondition after the
       // lock; reaching here means the replace implementation did not
       // honour its contract — fail closed instead of answering a
@@ -535,10 +541,17 @@ export class RolesService {
       );
       throw RbacException.serviceUnavailable(5);
     }
+    const committedFull = buildFullMatrix(
+      lockedCatalog,
+      result.permissions.map((p) => ({
+        granted: p.granted,
+        permission: { module: p.module, action: p.action },
+      })),
+    );
     return {
       roleId: result.roleId,
       permissions: result.permissions,
-      etag: computeRoleMatrixEtag(lockedUpdatedAt, result.permissions),
+      etag: computeRoleMatrixEtag(lockedUpdatedAt, committedFull),
       cacheInvalidated: result.cacheInvalidated,
     };
   }
