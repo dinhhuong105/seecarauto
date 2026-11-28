@@ -32,6 +32,21 @@ describe("Modal", () => {
     expect(screen.getByText("Nội dung")).toBeInTheDocument();
   });
 
+  it("applies the sm/md/lg size classes (400/640/960px)", () => {
+    const { rerender } = render(
+      <Modal open title="Thêm mới" onClose={vi.fn()} size="sm">
+        <p>Nội dung</p>
+      </Modal>,
+    );
+    expect(screen.getByRole("dialog")).toHaveClass("sm:max-w-[400px]");
+    rerender(
+      <Modal open title="Thêm mới" onClose={vi.fn()} size="lg">
+        <p>Nội dung</p>
+      </Modal>,
+    );
+    expect(screen.getByRole("dialog")).toHaveClass("sm:max-w-[960px]");
+  });
+
   it("renders the footer when provided", () => {
     render(
       <Modal
