@@ -65,9 +65,7 @@ export class ProductsException extends HttpException {
     return new ProductsException(404, "PRODUCT_NOT_FOUND", message);
   }
 
-  static skuDuplicate(
-    message = "Mã SKU này đã tồn tại.",
-  ): ProductsException {
+  static skuDuplicate(message = "Mã SKU này đã tồn tại."): ProductsException {
     return new ProductsException(409, "SKU_DUPLICATE", message);
   }
 
