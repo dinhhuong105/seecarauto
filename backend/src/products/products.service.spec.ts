@@ -365,6 +365,44 @@ describe("ProductsService.createProduct", () => {
   });
 });
 
+describe("ProductsService failure reporting (AC-09)", () => {
+  const input = {
+    name: "Bơm nước làm mát",
+    sku: "SCA-000001",
+    categoryId: CATEGORY_ID,
+    brandId: BRAND_ID,
+    price: 550000,
+    availabilityStatus: "IN_STOCK" as const,
+  };
+
+  it("reports cacheInvalidated=false when invalidation fails, without failing the mutation", async () => {
+    const tx = makeTx();
+    const { service, cache } = makeService(tx);
+    (
+      cache as unknown as { invalidateModule: jest.Mock }
+    ).invalidateModule.mockResolvedValue(-1);
+    (tx as { product: { create: jest.Mock } }).product.create.mockResolvedValue(
+      productRow(),
+    );
+    const result = await service.createProduct(input, ACTOR);
+    expect(result.cacheInvalidated).toBe(false);
+    expect(result.searchEnqueued).toBe(true);
+    expect(result.data.slug).toBe("bom-nuoc-lam-mat");
+  });
+
+  it("reports searchEnqueued=false when the enqueue fails, without failing the mutation", async () => {
+    const tx = makeTx();
+    const { service, queueAdd } = makeService(tx);
+    queueAdd.mockRejectedValue(new Error("Redis down"));
+    (tx as { product: { create: jest.Mock } }).product.create.mockResolvedValue(
+      productRow(),
+    );
+    const result = await service.createProduct(input, ACTOR);
+    expect(result.searchEnqueued).toBe(false);
+    expect(result.cacheInvalidated).toBe(true);
+  });
+});
+
 describe("ProductsService.updateProduct", () => {
   it("rejects an empty body with 400", async () => {
     const tx = makeTx();
