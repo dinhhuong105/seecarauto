@@ -1,0 +1,151 @@
+/**
+ * Minimal admin API client (M03-01 B1, GAP-11 / R02-04).
+ *
+ * - Sends the Bearer token from a provider interface on every request.
+ * - Parses the error envelope from docs/api/API_ERROR_CATALOG.md:
+ *   `{ statusCode, message, error, details? }` (message in Vietnamese).
+ * - No token storage, no refresh flow, no login redirect — B1 has no login
+ *   page (M06-01). Callers decide what to do on 401/403.
+ * - No hardcoded token anywhere; tests pass the token via the provider.
+ */
+
+export interface ApiErrorDetail {
+  field?: string;
+  code: string;
+  message: string;
+}
+
+/** Error thrown for every non-2xx response (and for network failures). */
+export class ApiError extends Error {
+  readonly status: number;
+  readonly code: string;
+  readonly details?: ApiErrorDetail[];
+
+  constructor(
+    status: number,
+    code: string,
+    message: string,
+    details?: ApiErrorDetail[],
+  ) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+    this.code = code;
+    this.details = details;
+  }
+}
+
+export interface TokenProvider {
+  getToken: () => string | null;
+}
+
+export interface ApiClientOptions {
+  baseUrl?: string;
+  tokenProvider?: TokenProvider;
+}
+
+export interface ApiClient {
+  request<T>(path: string, init?: RequestInit): Promise<T>;
+  get<T>(path: string): Promise<T>;
+  post<T>(path: string, body?: unknown): Promise<T>;
+  patch<T>(path: string, body?: unknown): Promise<T>;
+  delete<T>(path: string): Promise<T>;
+}
+
+// Backend default port is 3002 (backend/src/main.ts). Override with
+// NEXT_PUBLIC_API_BASE_URL in real deployments; tests pass baseUrl explicitly.
+const DEFAULT_BASE_URL =
+  process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:3002";
+
+const FALLBACK_MESSAGES: Record<number, string> = {
+  400: "Yêu cầu không hợp lệ.",
+  401: "Phiên đăng nhập đã hết hạn.",
+  403: "Bạn không có quyền thực hiện thao tác này.",
+  404: "Không tìm thấy dữ liệu.",
+  422: "Dữ liệu không hợp lệ.",
+  500: "Đã xảy ra lỗi hệ thống. Vui lòng thử lại sau.",
+};
+
+async function parseJson(response: Response): Promise<unknown> {
+  const text = await response.text();
+  if (!text) return undefined;
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+}
+
+function toApiError(status: number, body: unknown): ApiError {
+  if (body && typeof body === "object") {
+    const envelope = body as Record<string, unknown>;
+    const message =
+      typeof envelope.message === "string" && envelope.message
+        ? envelope.message
+        : (FALLBACK_MESSAGES[status] ?? "Đã xảy ra lỗi. Vui lòng thử lại sau.");
+    const code =
+      typeof envelope.error === "string" && envelope.error
+        ? envelope.error
+        : `HTTP_${status}`;
+    const details = Array.isArray(envelope.details)
+      ? (envelope.details as ApiErrorDetail[])
+      : undefined;
+    return new ApiError(status, code, message, details);
+  }
+  return new ApiError(
+    status,
+    `HTTP_${status}`,
+    FALLBACK_MESSAGES[status] ?? "Đã xảy ra lỗi. Vui lòng thử lại sau.",
+  );
+}
+
+export function createApiClient(options: ApiClientOptions = {}): ApiClient {
+  const baseUrl = (options.baseUrl ?? DEFAULT_BASE_URL).replace(/\/$/, "");
+  const getToken = options.tokenProvider?.getToken ?? (() => null);
+
+  async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+    const token = getToken();
+    const headers = new Headers(init.headers);
+    headers.set("Content-Type", "application/json");
+    if (token) {
+      headers.set("Authorization", `Bearer ${token}`);
+    }
+    let response: Response;
+    try {
+      response = await fetch(`${baseUrl}${path}`, { ...init, headers });
+    } catch {
+      throw new ApiError(
+        0,
+        "NETWORK_ERROR",
+        "Không thể kết nối tới máy chủ. Vui lòng kiểm tra mạng và thử lại.",
+      );
+    }
+    const body = await parseJson(response);
+    if (!response.ok) {
+      throw toApiError(response.status, body);
+    }
+    return body as T;
+  }
+
+  return {
+    request,
+    get<T>(path: string): Promise<T> {
+      return request<T>(path, { method: "GET" });
+    },
+    post<T>(path: string, body?: unknown): Promise<T> {
+      return request<T>(path, {
+        method: "POST",
+        body: body === undefined ? undefined : JSON.stringify(body),
+      });
+    },
+    patch<T>(path: string, body?: unknown): Promise<T> {
+      return request<T>(path, {
+        method: "PATCH",
+        body: body === undefined ? undefined : JSON.stringify(body),
+      });
+    },
+    delete<T>(path: string): Promise<T> {
+      return request<T>(path, { method: "DELETE" });
+    },
+  };
+}
