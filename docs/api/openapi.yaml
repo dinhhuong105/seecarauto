@@ -186,7 +186,7 @@ components:
             $ref: '#/components/schemas/CategoryTree'
     ProductIdentifier:
       type: object
-      required: [id, productId, identifierType, identifierValue, normalizedValue]
+      required: [id, productId, identifierType, identifierValue, normalizedValue, issuingMakeId, issuingBrandId, isPrimary]
       properties:
         id:
           type: string
@@ -1152,6 +1152,7 @@ paths:
                   type: array
                   items:
                     type: object
+                    required: [type, value]
                     properties:
                       type: { type: string, enum: [PART_NUMBER, OEM_NUMBER, MANUFACTURER_PART_NUMBER, ALTERNATE_NUMBER] }
                       value: { type: string }
@@ -1232,6 +1233,7 @@ paths:
       operationId: updateProduct
       tags: [Products]
       summary: Sửa sản phẩm (admin)
+      description: "Gửi trường `sku` sẽ bị từ chối bằng 400 VALIDATION_ERROR (GAP-04 — không đổi SKU qua PATCH; `sku` không thuộc schema này, field lạ khác bị loại bỏ lặng lẽ theo whitelist)."
       x-required-permission: products.update
       security: [{ AdminAuth: [] }]
       parameters:
