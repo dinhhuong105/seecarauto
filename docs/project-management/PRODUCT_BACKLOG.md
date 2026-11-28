@@ -13,7 +13,7 @@ Wireframe, Admin Dashboard, UI/UX Research).
 | M00 | 7 — DONE 7/7 |
 | M01 | 7 — DONE 7/7 |
 | M02 | 8 — DONE 5/8, BACKLOG 3/8 |
-| M03 | 10 — BACKLOG 10/10 |
+| M03 | 10 — IN_PROGRESS 1/10, BACKLOG 9/10 |
 | M04 | 9 — BACKLOG 9/9 |
 | M05 | 10 — BACKLOG 10/10 |
 | M06 | 9 — IN_PROGRESS 1/9, BACKLOG 8/9 |
@@ -21,8 +21,8 @@ Wireframe, Admin Dashboard, UI/UX Research).
 | M08 | 9 — BACKLOG 9/9 |
 | M09 | 10 — BACKLOG 10/10 |
 | DONE | 19 (M00 7 + M01 7 + M02-01 + M02-02 + M02-03 + M02-05 + M02-06) |
-| IN_PROGRESS | 1 (M06-02) |
-| BACKLOG | 68 |
+| IN_PROGRESS | 2 (M03-01, M06-02) |
+| BACKLOG | 67 |
 | BLOCKED | 1 (M07-05) |
 
 ### ISSUE-01 — Mâu thuẫn tổng số task: 87 hay 89? — ĐÃ QUYẾT ĐỊNH (89)
@@ -128,11 +128,11 @@ chưa chốt nhưng không chặn thiết kế).
 | M02-07 | CI/CD | GitHub Actions: typecheck/lint/test/build trên mỗi push; nối tiếp CI đã có từ M00 | High | M00-06; D-05 | BACKLOG |
 | M02-08 | Môi trường Dev → Staging → Production + backup | Môi trường 3 tầng; backup tự động + quy trình restore (NFR-015) | High | M02-07; D-05 | BACKLOG |
 
-## 5. M03 — Product Catalog & Search (tuần 5–8) — BACKLOG 10/10
+## 5. M03 — Product Catalog & Search (tuần 5–8) — IN_PROGRESS 1/10, BACKLOG 9/10
 
 | Task | Tên | Mục tiêu / Phạm vi | Priority | Phụ thuộc | Trạng thái |
 | --- | --- | --- | --- | --- | --- |
-| M03-01 | Products CRUD (admin) | CRUD sản phẩm (FR-042; status DRAFT/PUBLISHED/HIDDEN; soft delete) + NỀN TẢNG UI DÙNG CHUNG (G-05, quyết định ChatGPT 26/11/2026): cài Tailwind config + tokens M01-06 vào @seecarauto/ui (package đã có từ M00), dựng primitive Button/Input/Modal/Toast/Tooltip (system font fallback, chưa chốt D-07) — dựng nền tảng TRƯỚC, sau đó mới triển khai UI CRUD | Critical | M02-01, M02-05, M02-06; M01-06 (tokens/design system cho nền tảng UI) | BACKLOG |
+| M03-01 | Products CRUD (admin) | CRUD sản phẩm (FR-042; status DRAFT/PUBLISHED/HIDDEN; soft delete) + NỀN TẢNG UI DÙNG CHUNG (G-05, quyết định ChatGPT 26/11/2026): cài Tailwind config + tokens M01-06 vào @seecarauto/ui (package đã có từ M00), dựng primitive Button/Input/Modal/Toast/Tooltip (system font fallback, chưa chốt D-07) — dựng nền tảng TRƯỚC, sau đó mới triển khai UI CRUD | Critical | M02-01, M02-05, M02-06; M01-06 (tokens/design system cho nền tảng UI) | IN_PROGRESS — Stage 2 IMPLEMENTATION ACCEPTED 29/11/2026 (B3 Rev 02, commit d3fc99b; B3-AC-01 → B3-AC-13 13/13); chờ housekeeping, chưa DONE |
 | M03-02 | Categories + brands | CRUD danh mục (FR-015) + thương hiệu (FR-016); slug/redirect/delete (FR-017 → FR-020); phần UI dùng nền tảng M03-01 (G-05 — chỉ dùng tokens/components sau khi nền tảng sẵn sàng; phần backend/API không phụ thuộc nền tảng vẫn chuẩn bị được) | Critical | M02-01; M03-01 (nền tảng UI — phần UI) | BACKLOG |
 | M03-03 | SKU + product_identifiers (OEM codes) | 1 SKU nội bộ/sản phẩm + 4 loại mã khác (PART/OEM/Manufacturer/Alternate); chuẩn hóa + tìm chính xác, không fuzzy mạnh trên OEM (FR-035/FR-036) | Critical | M02-01 | BACKLOG |
 | M03-04 | Product images | Upload/sắp xếp/xóa ảnh sản phẩm (qua M02-04); ảnh chính + thứ tự hiển thị | High | M02-04, M03-01 | BACKLOG |
