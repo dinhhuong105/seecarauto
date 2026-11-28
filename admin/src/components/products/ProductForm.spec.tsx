@@ -45,18 +45,19 @@ function detail(overrides: Partial<ProductDetail> = {}): ProductDetail {
   };
 }
 
-function renderCreate(props: {
-  onSubmit?: (
-    input: CreateProductInput | UpdateProductInput,
-    status: ProductStatus,
-  ) => Promise<void>;
-  fieldErrors?: Record<string, string>;
-  formError?: string | null;
-  categories?: typeof CATEGORIES;
-  brands?: typeof BRANDS;
-} = {}) {
-  const onSubmit =
-    props.onSubmit ?? vi.fn().mockResolvedValue(undefined);
+function renderCreate(
+  props: {
+    onSubmit?: (
+      input: CreateProductInput | UpdateProductInput,
+      status: ProductStatus,
+    ) => Promise<void>;
+    fieldErrors?: Record<string, string>;
+    formError?: string | null;
+    categories?: typeof CATEGORIES;
+    brands?: typeof BRANDS;
+  } = {},
+) {
+  const onSubmit = props.onSubmit ?? vi.fn().mockResolvedValue(undefined);
   render(
     <ProductForm
       mode="create"
@@ -168,6 +169,17 @@ describe("ProductForm (create)", () => {
     );
   });
 
+  it("create offers only DRAFT/PUBLISHED status (FIX-B3-01: HIDDEN is a transition for an existing product, not a creation state)", () => {
+    renderCreate();
+    const options = within(screen.getByLabelText("Trạng thái")).getAllByRole(
+      "option",
+    ) as HTMLOptionElement[];
+    expect(options.map((option) => option.value)).toEqual([
+      "DRAFT",
+      "PUBLISHED",
+    ]);
+  });
+
   it("switching tabs keeps the entered data (B3-AC-07)", async () => {
     const user = userEvent.setup();
     renderCreate();
@@ -194,15 +206,17 @@ describe("ProductForm (create)", () => {
 });
 
 describe("ProductForm (edit)", () => {
-  function renderEdit(initial: ProductDetail, props: {
-    onSubmit?: (
-      input: CreateProductInput | UpdateProductInput,
-      status: ProductStatus,
-    ) => Promise<void>;
-    readOnly?: boolean;
-  } = {}) {
-    const onSubmit =
-      props.onSubmit ?? vi.fn().mockResolvedValue(undefined);
+  function renderEdit(
+    initial: ProductDetail,
+    props: {
+      onSubmit?: (
+        input: CreateProductInput | UpdateProductInput,
+        status: ProductStatus,
+      ) => Promise<void>;
+      readOnly?: boolean;
+    } = {},
+  ) {
+    const onSubmit = props.onSubmit ?? vi.fn().mockResolvedValue(undefined);
     render(
       <ProductForm
         mode="edit"
@@ -228,13 +242,25 @@ describe("ProductForm (edit)", () => {
     expect(screen.getByLabelText("SKU")).toHaveValue("TEST-SKU-1");
     expect(screen.getByLabelText("SKU")).toBeDisabled();
     expect(screen.getByLabelText("Giá (VND)")).toHaveValue(550000);
-    // No change yet: [Lưu nháp] disabled (saved status is DRAFT),
-    // [Xuất bản] enabled (would change status to PUBLISHED).
-    expect(screen.getByRole("button", { name: "Lưu nháp" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Xuất bản" })).not.toBeDisabled();
+    // Edit mode has a single [Lưu thay đổi] button (FIX-B3-01) — no
+    // [Lưu nháp]/[Xuất bản] shortcuts that would override the dropdown.
+    expect(
+      screen.queryByRole("button", { name: "Lưu nháp" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Xuất bản" }),
+    ).not.toBeInTheDocument();
+    // No change yet: [Lưu thay đổi] disabled (nothing would change).
+    expect(screen.getByRole("button", { name: "Lưu thay đổi" })).toBeDisabled();
     await user.clear(screen.getByLabelText("Tên sản phẩm"));
-    await user.type(screen.getByLabelText("Tên sản phẩm"), "Lọc dầu Toyota mới");
-    await user.click(screen.getByRole("button", { name: "Lưu nháp" }));
+    await user.type(
+      screen.getByLabelText("Tên sản phẩm"),
+      "Lọc dầu Toyota mới",
+    );
+    expect(
+      screen.getByRole("button", { name: "Lưu thay đổi" }),
+    ).not.toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "Lưu thay đổi" }));
     expect(onSubmit).toHaveBeenCalledTimes(1);
     const [input, status] = (onSubmit as ReturnType<typeof vi.fn>).mock
       .calls[0] as [UpdateProductInput, ProductStatus];
@@ -243,10 +269,52 @@ describe("ProductForm (edit)", () => {
     expect(status).toBe("DRAFT");
   });
 
-  it("[Xuất bản] with no other change sends only { status: PUBLISHED }", async () => {
+  it("edit dropdown offers all three statuses (FIX-B3-01)", () => {
+    renderEdit(detail());
+    const options = within(screen.getByLabelText("Trạng thái")).getAllByRole(
+      "option",
+    ) as HTMLOptionElement[];
+    expect(options.map((option) => option.value)).toEqual([
+      "DRAFT",
+      "PUBLISHED",
+      "HIDDEN",
+    ]);
+  });
+
+  it.each([
+    ["DRAFT", "HIDDEN"],
+    ["PUBLISHED", "HIDDEN"],
+    ["HIDDEN", "DRAFT"],
+    ["HIDDEN", "PUBLISHED"],
+  ] as [ProductStatus, ProductStatus][])(
+    "status transition %s → %s sends only { status } in the PATCH body (FIX-B3-01)",
+    async (from, to) => {
+      const user = userEvent.setup();
+      const { onSubmit } = renderEdit(detail({ status: from }));
+      // Changing only the status enables [Lưu thay đổi] (dirty tracking
+      // must notice a status change).
+      expect(
+        screen.getByRole("button", { name: "Lưu thay đổi" }),
+      ).toBeDisabled();
+      await user.selectOptions(screen.getByLabelText("Trạng thái"), to);
+      expect(
+        screen.getByRole("button", { name: "Lưu thay đổi" }),
+      ).not.toBeDisabled();
+      await user.click(screen.getByRole("button", { name: "Lưu thay đổi" }));
+      expect(onSubmit).toHaveBeenCalledTimes(1);
+      const [input, status] = (onSubmit as ReturnType<typeof vi.fn>).mock
+        .calls[0] as [UpdateProductInput, ProductStatus];
+      expect(input).toEqual({ status: to });
+      expect("sku" in input).toBe(false);
+      expect(status).toBe(to);
+    },
+  );
+
+  it("choosing PUBLISHED in the dropdown with no other change sends only { status: PUBLISHED }", async () => {
     const user = userEvent.setup();
     const { onSubmit } = renderEdit(detail());
-    await user.click(screen.getByRole("button", { name: "Xuất bản" }));
+    await user.selectOptions(screen.getByLabelText("Trạng thái"), "PUBLISHED");
+    await user.click(screen.getByRole("button", { name: "Lưu thay đổi" }));
     expect(onSubmit).toHaveBeenCalledWith({ status: "PUBLISHED" }, "PUBLISHED");
   });
 
@@ -258,9 +326,7 @@ describe("ProductForm (edit)", () => {
     expect(screen.getByText(/\(chính\)/)).toBeInTheDocument();
     expect(screen.getByText(/quản lý ở M03-03/)).toBeInTheDocument();
     const tabpanel = screen.getByRole("tabpanel");
-    expect(
-      within(tabpanel).queryByRole("textbox"),
-    ).not.toBeInTheDocument();
+    expect(within(tabpanel).queryByRole("textbox")).not.toBeInTheDocument();
     expect(
       within(tabpanel).queryByRole("button", { name: /Thêm|Lưu/ }),
     ).not.toBeInTheDocument();
@@ -277,13 +343,12 @@ describe("ProductForm (edit)", () => {
     ).toBeInTheDocument();
   });
 
-  it("readOnly disables every input and both submit buttons", () => {
+  it("readOnly disables every input and the save button", () => {
     renderEdit(detail(), { readOnly: true });
     expect(screen.getByLabelText("Tên sản phẩm")).toBeDisabled();
     expect(screen.getByLabelText("Giá (VND)")).toBeDisabled();
     expect(screen.getByLabelText("Danh mục")).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Lưu nháp" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Xuất bản" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Lưu thay đổi" })).toBeDisabled();
     expect(screen.getByText(/chỉ có quyền xem/)).toBeInTheDocument();
   });
 });

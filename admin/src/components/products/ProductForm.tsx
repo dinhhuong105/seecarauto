@@ -38,6 +38,19 @@ function isIntegerVnd(value: string): boolean {
  * features. Form state lives here, above the tab panels, so switching
  * tabs never loses entered data (B3-AC-07).
  *
+ * Status behavior (FIX-B3-01 — the status dropdown is never a dead
+ * control):
+ * - Create: status is DRAFT or PUBLISHED only (HIDDEN is a transition
+ *   for an existing product, not a creation state — B3-02 offers only
+ *   [Lưu nháp] / [Xuất bản]). The two buttons set the dropdown to
+ *   their target and submit it; pressing Enter submits the dropdown's
+ *   current value. The dropdown always shows the status that will be
+ *   submitted.
+ * - Edit: status is controlled by the dropdown (all three values
+ *   DRAFT/PUBLISHED/HIDDEN). One [Lưu thay đổi] button saves the whole
+ *   form, including the dropdown status; PATCH sends `status` only
+ *   when it actually changed (diff-only, never `sku` — GAP-04).
+ *
  * Category/brand options come from the admin list (no list endpoint
  * until M03-02). If there is no product yet the option lists are empty
  * and the form falls back to UUID text inputs so the first product can
@@ -76,23 +89,17 @@ export function ProductForm({
   const [sku, setSku] = useState(initial?.sku ?? "");
   const [categoryId, setCategoryId] = useState(initial?.category.id ?? "");
   const [brandId, setBrandId] = useState(initial?.brand.id ?? "");
-  const [price, setPrice] = useState(
-    initial ? String(initial.price) : "",
-  );
+  const [price, setPrice] = useState(initial ? String(initial.price) : "");
   const [availabilityStatus, setAvailabilityStatus] = useState<
     AvailabilityStatus | ""
-  >(initial?.availabilityStatus as AvailabilityStatus | "" ?? "");
+  >((initial?.availabilityStatus as AvailabilityStatus | "") ?? "");
   const [status, setStatus] = useState<ProductStatus>(
     (initial?.status as ProductStatus | undefined) ?? "DRAFT",
   );
   const [description, setDescription] = useState(initial?.description ?? "");
-  const [clientErrors, setClientErrors] = useState<Record<string, string>>(
-    {},
-  );
+  const [clientErrors, setClientErrors] = useState<Record<string, string>>({});
 
-  // Changes other than `status` (the [Lưu nháp]/[Xuất bản] buttons
-  // override `status` themselves, so a button is enabled whenever its
-  // target status differs from the saved one — even with no other change).
+  // Changes other than `status`.
   const otherDirty = useMemo(() => {
     if (mode === "create") return true;
     if (!initial) return false;
@@ -115,16 +122,16 @@ export function ProductForm({
     description,
   ]);
 
-  // A submit button is disabled in edit mode only when pressing it would
-  // change nothing at all (no other change + target status = saved status).
-  const draftDisabled =
-    submitting ||
-    readOnly ||
-    (mode === "edit" && !otherDirty && initial?.status === "DRAFT");
-  const publishDisabled =
-    submitting ||
-    readOnly ||
-    (mode === "edit" && !otherDirty && initial?.status === "PUBLISHED");
+  // FIX-B3-01: dirty tracking must notice a status change — changing
+  // only the status dropdown (e.g. DRAFT → HIDDEN) is a saveable change.
+  const statusDirty = mode === "edit" && !!initial && status !== initial.status;
+  const isDirty = otherDirty || statusDirty;
+
+  // Edit mode has a single save button: it is disabled only when
+  // pressing it would change nothing at all. Create mode always has
+  // something to submit (a new product), so its buttons are disabled
+  // only while submitting or read-only.
+  const saveDisabled = submitting || readOnly || !isDirty;
 
   function errorFor(field: string): string | undefined {
     return clientErrors[field] ?? fieldErrors[field];
@@ -145,8 +152,7 @@ export function ProductForm({
   function validate(): Record<string, string> {
     const errors: Record<string, string> = {};
     if (name.trim() === "") errors.name = "Tên sản phẩm là bắt buộc.";
-    if (mode === "create" && sku.trim() === "")
-      errors.sku = "SKU là bắt buộc.";
+    if (mode === "create" && sku.trim() === "") errors.sku = "SKU là bắt buộc.";
     if (categoryId === "") errors.categoryId = "Danh mục là bắt buộc.";
     if (brandId === "") errors.brandId = "Thương hiệu là bắt buộc.";
     if (price.trim() === "") {
@@ -192,8 +198,7 @@ export function ProductForm({
       patch.availabilityStatus = availabilityStatus as AvailabilityStatus;
     if (nextStatus !== initial.status) patch.status = nextStatus;
     if (description !== (initial.description ?? "")) {
-      patch.description =
-        description === "" ? null : description;
+      patch.description = description === "" ? null : description;
     }
     // Nothing to send (button pressed with no change at all) — no-op.
     if (Object.keys(patch).length === 0) return;
@@ -202,7 +207,11 @@ export function ProductForm({
 
   return (
     <div>
-      <div role="tablist" aria-label="Tab sản phẩm" className="flex gap-1 border-b border-neutral-200">
+      <div
+        role="tablist"
+        aria-label="Tab sản phẩm"
+        className="flex gap-1 border-b border-neutral-200"
+      >
         {TABS.map((tab) => (
           <button
             key={tab.id}
@@ -231,8 +240,7 @@ export function ProductForm({
         >
           {readOnly ? (
             <p className="rounded-md bg-neutral-100 px-3 py-2 text-body-sm text-neutral-900 sm:col-span-2">
-              Bạn chỉ có quyền xem — tài khoản này không có quyền sửa sản
-              phẩm.
+              Bạn chỉ có quyền xem — tài khoản này không có quyền sửa sản phẩm.
             </p>
           ) : null}
           {formError ? (
@@ -318,7 +326,9 @@ export function ProductForm({
                 error={errorFor("categoryId")}
                 helperText="Chưa có danh mục nào trong dữ liệu sản phẩm — nhập UUID danh mục."
                 onChange={(event) =>
-                  changeField("categoryId", () => setCategoryId(event.target.value))
+                  changeField("categoryId", () =>
+                    setCategoryId(event.target.value),
+                  )
                 }
                 placeholder="UUID danh mục"
               />
@@ -387,8 +397,9 @@ export function ProductForm({
               onChange={(value) =>
                 changeField("status", () => setStatus(value as ProductStatus))
               }
-              options={(
-                Object.keys(PRODUCT_STATUS_LABELS) as ProductStatus[]
+              options={(mode === "create"
+                ? (["DRAFT", "PUBLISHED"] as ProductStatus[])
+                : (Object.keys(PRODUCT_STATUS_LABELS) as ProductStatus[])
               ).map((value) => ({
                 value,
                 label: PRODUCT_STATUS_LABELS[value],
@@ -408,7 +419,9 @@ export function ProductForm({
               disabled={readOnly}
               aria-invalid={errorFor("description") ? true : undefined}
               aria-describedby={
-                errorFor("description") ? "product-description-error" : undefined
+                errorFor("description")
+                  ? "product-description-error"
+                  : undefined
               }
               onChange={(event) =>
                 changeField("description", () =>
@@ -429,21 +442,41 @@ export function ProductForm({
             ) : null}
           </div>
           <div className="flex flex-wrap gap-2 sm:col-span-2">
-            <Button
-              type="button"
-              variant="secondary"
-              disabled={draftDisabled}
-              onClick={() => void handleSubmit("DRAFT")}
-            >
-              {submitting ? "Đang lưu…" : "Lưu nháp"}
-            </Button>
-            <Button
-              type="button"
-              disabled={publishDisabled}
-              onClick={() => void handleSubmit("PUBLISHED")}
-            >
-              {submitting ? "Đang lưu…" : "Xuất bản"}
-            </Button>
+            {mode === "create" ? (
+              <>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  disabled={submitting || readOnly}
+                  onClick={() => {
+                    // The button defines the creation status; keep the
+                    // dropdown showing the status that will be submitted.
+                    setStatus("DRAFT");
+                    void handleSubmit("DRAFT");
+                  }}
+                >
+                  {submitting ? "Đang lưu…" : "Lưu nháp"}
+                </Button>
+                <Button
+                  type="button"
+                  disabled={submitting || readOnly}
+                  onClick={() => {
+                    setStatus("PUBLISHED");
+                    void handleSubmit("PUBLISHED");
+                  }}
+                >
+                  {submitting ? "Đang lưu…" : "Xuất bản"}
+                </Button>
+              </>
+            ) : (
+              <Button
+                type="button"
+                disabled={saveDisabled}
+                onClick={() => void handleSubmit(status)}
+              >
+                {submitting ? "Đang lưu…" : "Lưu thay đổi"}
+              </Button>
+            )}
           </div>
         </form>
       ) : null}
@@ -460,7 +493,8 @@ export function ProductForm({
                   {initial.identifiers.map((identifier) => (
                     <li key={identifier.id} className="px-4 py-3">
                       <p className="font-medium text-neutral-900">
-                        {identifier.identifierType}: {identifier.identifierValue}
+                        {identifier.identifierType}:{" "}
+                        {identifier.identifierValue}
                         {identifier.isPrimary ? " (chính)" : ""}
                       </p>
                       <p className="text-body-sm text-neutral-500">
@@ -478,8 +512,8 @@ export function ProductForm({
             )
           ) : (
             <p className="text-body text-neutral-500">
-              Chưa triển khai — mã định danh được thêm ở M03-03 sau khi tạo
-              sản phẩm.
+              Chưa triển khai — mã định danh được thêm ở M03-03 sau khi tạo sản
+              phẩm.
             </p>
           )}
         </div>

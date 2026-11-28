@@ -167,7 +167,7 @@ describe("EditProductPage", () => {
     const nameInput = screen.getByLabelText("Tên sản phẩm");
     await user.clear(nameInput);
     await user.type(nameInput, "Lọc dầu Toyota mới");
-    await user.click(screen.getByRole("button", { name: "Lưu nháp" }));
+    await user.click(screen.getByRole("button", { name: "Lưu thay đổi" }));
     await waitFor(() => {
       expect(
         fetchMock.mock.calls.some((call) => call[1]?.method === "PATCH"),
@@ -191,7 +191,7 @@ describe("EditProductPage", () => {
     renderPage();
     await screen.findByDisplayValue("Lọc dầu Toyota");
     await user.selectOptions(screen.getByLabelText("Danh mục"), "c2");
-    await user.click(screen.getByRole("button", { name: "Lưu nháp" }));
+    await user.click(screen.getByRole("button", { name: "Lưu thay đổi" }));
     await waitFor(() => {
       expect(
         fetchMock.mock.calls.some((call) => call[1]?.method === "PATCH"),
