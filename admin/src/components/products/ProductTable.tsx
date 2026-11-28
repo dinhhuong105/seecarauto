@@ -18,6 +18,15 @@ import {
  * Row click opens the detail page; the per-row delete button stops
  * propagation so it never navigates. Delete renders only when the
  * account may delete (canDelete) — never a locked/greyed button.
+ *
+ * Responsive (B3-05/AC-11): below the `md` breakpoint only Sản phẩm,
+ * Giá and Trạng thái are shown — SKU, Thương hiệu, Danh mục, Tình
+ * trạng and the per-row delete action are hidden. An 8-column table
+ * cannot fit a 390px viewport: its min-content width expands Chrome's
+ * layout viewport (measured 672px) even inside `overflow-x-auto`, so
+ * the page itself scrolls horizontally. Delete stays available on the
+ * edit page, and brand/category/availability are shown there too.
+ * The 720px min-width therefore applies only at `md` and above.
  */
 export function ProductTable({
   products,
@@ -32,32 +41,32 @@ export function ProductTable({
 }) {
   return (
     <div className="overflow-x-auto rounded-md border border-neutral-200 bg-white">
-      <table className="w-full min-w-[720px] border-collapse text-left">
+      <table className="w-full border-collapse text-left md:min-w-[720px]">
         <thead>
           <tr className="border-b border-neutral-200 bg-neutral-50 text-body-sm font-semibold text-neutral-900">
             <th scope="col" className="px-4 py-3">
               Sản phẩm
             </th>
-            <th scope="col" className="px-4 py-3">
+            <th scope="col" className="hidden px-4 py-3 md:table-cell">
               SKU
             </th>
-            <th scope="col" className="px-4 py-3">
+            <th scope="col" className="hidden px-4 py-3 md:table-cell">
               Thương hiệu
             </th>
-            <th scope="col" className="px-4 py-3">
+            <th scope="col" className="hidden px-4 py-3 md:table-cell">
               Danh mục
             </th>
             <th scope="col" className="px-4 py-3 text-right">
               Giá
             </th>
-            <th scope="col" className="px-4 py-3">
+            <th scope="col" className="hidden px-4 py-3 md:table-cell">
               Tình trạng
             </th>
             <th scope="col" className="px-4 py-3">
               Trạng thái
             </th>
             {canDelete ? (
-              <th scope="col" className="px-4 py-3">
+              <th scope="col" className="hidden px-4 py-3 md:table-cell">
                 <span className="sr-only">Thao tác</span>
               </th>
             ) : null}
@@ -79,19 +88,19 @@ export function ProductTable({
                 <p className="font-medium text-neutral-900">{product.name}</p>
                 <p className="text-caption text-neutral-500">{product.slug}</p>
               </td>
-              <td className="px-4 py-3 font-mono text-body-sm text-neutral-900">
+              <td className="hidden px-4 py-3 font-mono text-body-sm text-neutral-900 md:table-cell">
                 {product.sku}
               </td>
-              <td className="px-4 py-3 text-body-sm text-neutral-900">
+              <td className="hidden px-4 py-3 text-body-sm text-neutral-900 md:table-cell">
                 {product.brand.name}
               </td>
-              <td className="px-4 py-3 text-body-sm text-neutral-900">
+              <td className="hidden px-4 py-3 text-body-sm text-neutral-900 md:table-cell">
                 {product.category.name}
               </td>
               <td className="px-4 py-3 text-right text-body-sm font-medium text-neutral-900">
                 {formatVnd(product.price)}
               </td>
-              <td className="px-4 py-3 text-body-sm text-neutral-900">
+              <td className="hidden px-4 py-3 text-body-sm text-neutral-900 md:table-cell">
                 {AVAILABILITY_LABELS[
                   product.availabilityStatus as AvailabilityStatus
                 ] ?? product.availabilityStatus}
@@ -105,7 +114,7 @@ export function ProductTable({
                 </span>
               </td>
               {canDelete ? (
-                <td className="px-4 py-3">
+                <td className="hidden px-4 py-3 md:table-cell">
                   <Button
                     variant="ghost"
                     size="sm"

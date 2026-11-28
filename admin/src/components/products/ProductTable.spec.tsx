@@ -125,4 +125,35 @@ describe("ProductTable", () => {
       screen.queryByLabelText("Xóa Lọc dầu Toyota"),
     ).not.toBeInTheDocument();
   });
+
+  it("responsive: only name/price/status show below md; the rest are hidden until md", () => {
+    render(
+      <ProductTable
+        products={[summary({})]}
+        canDelete
+        onRowClick={() => {}}
+        onDelete={() => {}}
+      />,
+    );
+    // Header cells for the mobile-hidden columns carry the breakpoint class.
+    for (const label of ["SKU", "Thương hiệu", "Danh mục", "Tình trạng"]) {
+      const th = screen.getByText(label).closest("th");
+      expect(th?.className).toContain("hidden");
+      expect(th?.className).toContain("md:table-cell");
+    }
+    // The row delete cell is hidden below md (delete stays on the edit page).
+    const deleteCell = screen
+      .getByLabelText("Xóa Lọc dầu Toyota")
+      .closest("td");
+    expect(deleteCell?.className).toContain("hidden");
+    expect(deleteCell?.className).toContain("md:table-cell");
+    // The 720px min-width applies only at md and above, so the table can
+    // shrink to a 390px viewport instead of expanding it.
+    expect(document.querySelector("table")?.className).toContain(
+      "md:min-w-[720px]",
+    );
+    expect(document.querySelector("table")?.className).not.toContain(
+      " min-w-[720px]",
+    );
+  });
 });
