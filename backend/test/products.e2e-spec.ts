@@ -481,6 +481,41 @@ describe("Products CRUD (e2e)", () => {
       expect(denied.status).toBe(403);
       expect(denied.body.error).toBe("FORBIDDEN");
     });
+
+    it("POST status: null and identifiers: null -> 400; description: null is allowed", async () => {
+      const { token } = await fullAdmin();
+      const { brand, category } = await brandAndCategory();
+      const good = productBody({
+        brandId: brand.id,
+        categoryId: category.id,
+      });
+      // FIX-B2-01: `status` and `identifiers` are optional but NOT
+      // nullable (OpenAPI declares neither as nullable); `isPrimary`
+      // inside an identifier is a plain boolean, also not nullable.
+      for (const bad of [
+        { ...good, status: null },
+        { ...good, identifiers: null },
+        {
+          ...good,
+          identifiers: [{ type: "PART_NUMBER", value: "X1", isPrimary: null }],
+        },
+      ]) {
+        const res = await req("post", "/admin/products", token).send(bad);
+        expect(res.status).toBe(400);
+        expect(res.body.error).toBe("VALIDATION_ERROR");
+      }
+      // `description: null` is allowed in POST: OpenAPI declares
+      // description `["string", "null"]`, like omitting it.
+      const withNullDescription = await req(
+        "post",
+        "/admin/products",
+        token,
+      ).send({ ...good, description: null });
+      expect(withNullDescription.status).toBe(201);
+      expect(withNullDescription.body.data.description).toBeNull();
+      // No product was created by the rejected requests.
+      expect(await prisma.product.count()).toBe(1);
+    });
   });
 
   // ------------------------------------------------- AC-02 update
@@ -568,6 +603,75 @@ describe("Products CRUD (e2e)", () => {
       ).send({ name: "X" });
       expect(malformed.status).toBe(400);
       expect(malformed.body.error).toBe("VALIDATION_ERROR");
+    });
+
+    it("explicit null for non-nullable PATCH fields -> 400 and product unchanged; sku: null -> 400", async () => {
+      const { token } = await fullAdmin();
+      const { data } = await createProductApi(token);
+      // FIX-B2-01: `@IsOptional()` used to let an explicit `null`
+      // through to Prisma (503); it must now fail validation with 400
+      // and leave the product untouched.
+      const cases: Array<[string, Record<string, unknown>]> = [
+        ["name", { name: null }],
+        ["categoryId", { categoryId: null }],
+        ["brandId", { brandId: null }],
+        ["price", { price: null }],
+        ["availabilityStatus", { availabilityStatus: null }],
+        ["status", { status: null }],
+      ];
+      for (const [field, bad] of cases) {
+        const res = await req(
+          "patch",
+          `/admin/products/${data.id}`,
+          token,
+        ).send(bad);
+        expect(res.status).toBe(400);
+        expect(res.body.error).toBe("VALIDATION_ERROR");
+        expect(res.body.details).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({ field, code: "NOT_NULL" }),
+          ]),
+        );
+      }
+      // `sku: null` is rejected too, by the IsAbsent validator
+      // (detail code FORBIDDEN, same as sending a sku value).
+      const withNullSku = await req(
+        "patch",
+        `/admin/products/${data.id}`,
+        token,
+      ).send({ sku: null });
+      expect(withNullSku.status).toBe(400);
+      expect(withNullSku.body.error).toBe("VALIDATION_ERROR");
+      expect(withNullSku.body.details).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ field: "sku", code: "FORBIDDEN" }),
+        ]),
+      );
+      const row = await prisma.product.findUnique({
+        where: { id: data.id },
+      });
+      expect(row?.name).toBe("E2E Bơm nước làm mát");
+      expect(row?.price.toNumber()).toBe(550000);
+      expect(row?.status).toBe("DRAFT");
+      expect(row?.deletedAt).toBeNull();
+    });
+
+    it("PATCH description: null clears the description", async () => {
+      const { token } = await fullAdmin();
+      const { data } = await createProductApi(token, {
+        description: "E2E mô tả",
+      });
+      // FIX-B2-01: `description: null` stays supported in PATCH — it is
+      // the way to clear a description, not a validation error.
+      const res = await req("patch", `/admin/products/${data.id}`, token).send({
+        description: null,
+      });
+      expect(res.status).toBe(200);
+      expect(res.body.data.description).toBeNull();
+      const row = await prisma.product.findUnique({
+        where: { id: data.id },
+      });
+      expect(row?.description).toBeNull();
     });
 
     it("price change is visible right after the update (cache invalidated)", async () => {

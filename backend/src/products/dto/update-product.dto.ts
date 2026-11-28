@@ -13,6 +13,7 @@ import {
   type ValidationOptions,
 } from "class-validator";
 import { AvailabilityStatus, ProductStatus } from "@prisma/client";
+import { IsOptionalNonNullable } from "./optional-non-nullable.decorator";
 
 // PATCH /api/v1/admin/products/{productId} body (API_SPEC §11.2, OpenAPI
 // updateProduct, brief §2.2). Every field is optional, but at least one
@@ -21,7 +22,9 @@ import { AvailabilityStatus, ProductStatus } from "@prisma/client";
 // clears the description; omitting it leaves it unchanged. Renaming does
 // NOT change the slug (GAP-06). Last-write-wins, no ETag at P0 (API_SPEC
 // §15 — only PATCH /orders/{id}/status and PUT /roles/{id}/permissions
-// require If-Match).
+// require If-Match). FIX-B2-01: every optional field EXCEPT `description`
+// uses `@IsOptionalNonNullable()` — an explicit `null` is rejected with
+// 400 instead of slipping past `@IsOptional()` into Prisma (503).
 
 /**
  * Rejects a field whenever it is present in the request body (any value,
@@ -53,33 +56,33 @@ export function IsAbsent(validationOptions?: ValidationOptions) {
 }
 
 export class UpdateProductDto {
-  @IsOptional()
+  @IsOptionalNonNullable()
   @IsString({ message: "Tên sản phẩm phải là chuỗi." })
   @MinLength(1, { message: "Tên sản phẩm không được để trống." })
   @MaxLength(255, { message: "Tên sản phẩm tối đa 255 ký tự." })
   @Transform(({ value }) => (typeof value === "string" ? value.trim() : value))
   name?: string;
 
-  @IsOptional()
+  @IsOptionalNonNullable()
   @IsUUID("4", { message: "categoryId phải là UUID." })
   categoryId?: string;
 
-  @IsOptional()
+  @IsOptionalNonNullable()
   @IsUUID("4", { message: "brandId phải là UUID." })
   brandId?: string;
 
-  @IsOptional()
+  @IsOptionalNonNullable()
   @IsInt({ message: "Giá phải là số nguyên (VND)." })
   @Min(0, { message: "Giá không được âm." })
   price?: number;
 
-  @IsOptional()
+  @IsOptionalNonNullable()
   @IsEnum(AvailabilityStatus, {
     message: "Trạng thái tồn kho không hợp lệ.",
   })
   availabilityStatus?: AvailabilityStatus;
 
-  @IsOptional()
+  @IsOptionalNonNullable()
   @IsEnum(ProductStatus, { message: "Trạng thái sản phẩm không hợp lệ." })
   status?: ProductStatus;
 

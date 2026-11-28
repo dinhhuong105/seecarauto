@@ -17,6 +17,7 @@ import {
   IdentifierType,
   ProductStatus,
 } from "@prisma/client";
+import { IsOptionalNonNullable } from "./optional-non-nullable.decorator";
 
 // POST /api/v1/admin/products body (API_SPEC §11.2, OpenAPI createProduct,
 // brief §2.2). No `slug` and no `shortDescription` in the body — the slug
@@ -46,7 +47,7 @@ export class CreateProductIdentifierDto {
   @IsUUID("4", { message: "issuingBrandId phải là UUID." })
   issuingBrandId?: string | null;
 
-  @IsOptional()
+  @IsOptionalNonNullable()
   @IsBoolean({ message: "isPrimary phải là boolean." })
   isPrimary?: boolean;
 }
@@ -79,7 +80,12 @@ export class CreateProductDto {
   @IsEnum(AvailabilityStatus, { message: "Trạng thái tồn kho không hợp lệ." })
   availabilityStatus!: AvailabilityStatus;
 
-  @IsOptional()
+  // FIX-B2-01: `status` and `identifiers` are optional but NOT nullable
+  // (OpenAPI declares neither as nullable) — an explicit `null` is
+  // rejected with 400. `description` stays `@IsOptional()`: OpenAPI
+  // declares it `["string", "null"]`, so POST `description: null` is
+  // accepted like omitting it.
+  @IsOptionalNonNullable()
   @IsEnum(ProductStatus, { message: "Trạng thái sản phẩm không hợp lệ." })
   status?: ProductStatus;
 
@@ -87,7 +93,7 @@ export class CreateProductDto {
   @IsString({ message: "Mô tả phải là chuỗi." })
   description?: string | null;
 
-  @IsOptional()
+  @IsOptionalNonNullable()
   @ValidateNested({ each: true })
   @Type(() => CreateProductIdentifierDto)
   identifiers?: CreateProductIdentifierDto[];
