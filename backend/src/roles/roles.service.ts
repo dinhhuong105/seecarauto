@@ -30,7 +30,10 @@ import { RbacService, type PermissionGrantInput } from "../rbac/rbac.service";
 // `updatedAt` + the canonical matrix content (the "version" component —
 // there is no version column, so the matrix content itself is the
 // version). It is returned as a quoted HTTP `ETag` header on GET/PUT
-// matrix; PUT requires `If-Match` to equal it, else 412. A PATCH of the
+// matrix; PUT requires `If-Match` to equal it, else 412. The check is
+// atomic with the replace (FIX-ETAG-01): it runs inside
+// RbacService's transaction after the role row is locked, never as a
+// check-then-delegate outside the transaction. A PATCH of the
 // role (name/description) also changes the etag (updatedAt moves) —
 // conservative: the client re-reads the matrix and retries.
 
@@ -73,6 +76,34 @@ function codeOf(item: { module: string; action: string }): string {
 
 function sortGrants(items: PermissionGrantInput[]): PermissionGrantInput[] {
   return [...items].sort((a, b) => codeOf(a).localeCompare(codeOf(b)));
+}
+
+/**
+ * Builds the full matrix for a role from the catalog + its stored
+ * rows: every catalog code appears exactly once; a code with no row
+ * returns `granted: false` (GAP-06). Shared by the GET read and the
+ * atomic If-Match precondition (FIX-ETAG-01) so both compute the etag
+ * from the same matrix definition.
+ */
+function buildFullMatrix(
+  catalog: string[],
+  grantedRows: {
+    granted: boolean;
+    permission: { module: string; action: string };
+  }[],
+): PermissionGrantInput[] {
+  const granted = new Map<string, boolean>(
+    grantedRows.map((r) => [
+      `${r.permission.module}.${r.permission.action}`,
+      r.granted,
+    ]),
+  );
+  return catalog
+    .map((code) => {
+      const [module, action] = code.split(".");
+      return { module, action, granted: granted.get(code) ?? false };
+    })
+    .sort((a, b) => codeOf(a).localeCompare(codeOf(b)));
 }
 
 /**
@@ -428,18 +459,7 @@ export class RolesService {
       );
       throw RbacException.serviceUnavailable(5);
     }
-    const granted = new Map<string, boolean>(
-      grantedRows.map((r) => [
-        `${r.permission.module}.${r.permission.action}`,
-        r.granted,
-      ]),
-    );
-    const permissions: PermissionGrantInput[] = catalog
-      .map((code) => {
-        const [module, action] = code.split(".");
-        return { module, action, granted: granted.get(code) ?? false };
-      })
-      .sort((a, b) => codeOf(a).localeCompare(codeOf(b)));
+    const permissions = buildFullMatrix(catalog, grantedRows);
     return {
       roleId: role.id,
       updatedAt: role.updatedAt,
@@ -450,12 +470,22 @@ export class RolesService {
 
   /**
    * Replaces a role's whole matrix (AC-06). The If-Match header is
-   * required (API_SPEC §15): missing or stale -> 412. The etag is
-   * checked against the CURRENT matrix immediately before delegating
-   * to RbacService.replaceRolePermissions — the replace itself serializes
-   * concurrent writers via the M02-06 row lock, so the final state is
-   * exactly one complete matrix, never a mix (AC-10). No second audit
-   * row: replaceRolePermissions already writes `role.permissions_updated`.
+   * required (API_SPEC §15): missing -> 412 without touching the DB.
+   * The etag check itself is ATOMIC with the replace (FIX-ETAG-01):
+   * it runs as a precondition INSIDE RbacService's transaction, after
+   * the role row is locked and before any RolePermission write — so
+   * two concurrent PUTs with the same (now stale) etag cannot both
+   * succeed: the loser re-reads the already-changed matrix under the
+   * lock and gets 412, with no mutation, no audit row and no cache
+   * invalidation. There is NO check-then-delegate outside the
+   * transaction anymore. No second audit row: replaceRolePermissions
+   * already writes `role.permissions_updated`.
+   *
+   * The response etag is computed from the `updatedAt` read by the
+   * precondition under the lock (the replace never touches the roles
+   * row, so it stays valid) + the committed matrix — no post-replace
+   * re-read, so a concurrent delete landing in between cannot turn a
+   * committed PUT into a 500.
    */
   async updateRolePermissions(
     roleId: string,
@@ -468,23 +498,47 @@ export class RolesService {
     if (ifMatch === undefined || ifMatch.trim() === "") {
       throw RbacException.preconditionFailed();
     }
-    const current = await this.readRoleMatrix(roleId);
-    if (ifMatch !== current.etag) {
-      throw RbacException.preconditionFailed();
-    }
+    let lockedUpdatedAt: Date | undefined;
     const result = await this.rbac.replaceRolePermissions(
       roleId,
       items,
       actorId,
+      {
+        precondition: async (tx) => {
+          const locked = await tx.role.findUnique({
+            where: { id: roleId },
+            select: { updatedAt: true },
+          });
+          if (locked === null) {
+            throw RbacException.roleNotFound();
+          }
+          lockedUpdatedAt = locked.updatedAt;
+          const catalog = await this.permissions.getCatalogCodes();
+          const rows = await tx.rolePermission.findMany({
+            where: { roleId },
+            include: { permission: true },
+          });
+          const current = buildFullMatrix(catalog, rows);
+          if (ifMatch !== computeRoleMatrixEtag(locked.updatedAt, current)) {
+            throw RbacException.preconditionFailed();
+          }
+        },
+      },
     );
-    // replaceRolePermissions never touches the roles row, so updatedAt is
-    // unchanged by the replace — reuse the pre-read value; no post-replace
-    // re-read (a concurrent delete landing in between must not turn a
-    // committed PUT into a 500).
+    if (lockedUpdatedAt === undefined) {
+      // The real RbacService always runs the precondition after the
+      // lock; reaching here means the replace implementation did not
+      // honour its contract — fail closed instead of answering a
+      // made-up etag for a committed PUT.
+      this.logger.error(
+        `updateRolePermissions for role ${roleId}: precondition did not run`,
+      );
+      throw RbacException.serviceUnavailable(5);
+    }
     return {
       roleId: result.roleId,
       permissions: result.permissions,
-      etag: computeRoleMatrixEtag(current.updatedAt, result.permissions),
+      etag: computeRoleMatrixEtag(lockedUpdatedAt, result.permissions),
       cacheInvalidated: result.cacheInvalidated,
     };
   }

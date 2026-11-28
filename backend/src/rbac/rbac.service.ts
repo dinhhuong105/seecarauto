@@ -46,6 +46,23 @@ export interface RolePermissionsResult {
   cacheInvalidated: boolean;
 }
 
+/**
+ * Options for replaceRolePermissions. `precondition` is an internal
+ * hook (M06-02 FIX-ETAG-01, allowed scope exception for ETag
+ * atomicity only): it runs INSIDE the replace transaction, AFTER the
+ * role row is locked (SELECT ... FOR UPDATE) and BEFORE any
+ * RolePermission write or audit row. Throwing aborts the transaction
+ * — no mutation, no audit, no cache invalidation. Callers that need
+ * an optimistic-concurrency check (PUT matrix If-Match) use it to
+ * verify the precondition against the locked row state, so a
+ * concurrent writer cannot slip between the check and the write.
+ * No other caller passes it; the M02-06 behaviour without it is
+ * unchanged.
+ */
+export interface ReplaceRolePermissionsOptions {
+  precondition?: (tx: Prisma.TransactionClient) => Promise<void>;
+}
+
 export interface UserPermissionsResult {
   userId: string;
   /** Only the non-null exceptions that remain after the replace. */
@@ -110,12 +127,15 @@ export class RbacService {
    * Replaces a role's whole permission matrix (FR-080/FR-084).
    * Atomic: old rows deleted + new rows inserted + audit, one
    * transaction. The role row is locked, so concurrent replacements of
-   * the same role serialize (AC-17).
+   * the same role serialize (AC-17). When `options.precondition` is
+   * given it runs inside the transaction right after the lock, before
+   * any write — a throw aborts everything (FIX-ETAG-01).
    */
   async replaceRolePermissions(
     roleId: string,
     items: PermissionGrantInput[],
     actorId: string,
+    options?: ReplaceRolePermissionsOptions,
   ): Promise<RolePermissionsResult> {
     assertUuidField(roleId, "roleId");
     assertUuidField(actorId, "actorId");
@@ -129,6 +149,9 @@ export class RbacService {
           SELECT id FROM roles WHERE id = ${roleId}::uuid FOR UPDATE`;
         if (locked.length === 0) {
           throw RbacException.roleNotFound();
+        }
+        if (options?.precondition !== undefined) {
+          await options.precondition(tx);
         }
         const oldRows = await tx.rolePermission.findMany({
           where: { roleId },

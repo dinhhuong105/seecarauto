@@ -392,37 +392,69 @@ describe("RolesService (unit)", () => {
       { module: "roles", action: "view", granted: true },
     ];
     const etag = computeRoleMatrixEtag(updatedAt, matrix);
+    const grantedRows = [
+      {
+        granted: true,
+        permission: { module: "roles", action: "view" },
+      },
+    ];
 
     function matrixPrisma() {
       const tx = makeTx();
       const prisma = makePrisma(tx);
-      prisma.role.findUniqueOrThrow.mockResolvedValue({
-        id: ROLE_ID,
+      // The atomic precondition (FIX-ETAG-01) reads the role row +
+      // matrix from the locked transaction client, not from prisma —
+      // deliberately no findUniqueOrThrow stub here: a pre-read
+      // outside the transaction would fail loudly instead of passing.
+      (tx.role as { findUnique: jest.Mock }).findUnique.mockResolvedValue({
         updatedAt,
       });
-      prisma.rolePermission.findMany.mockResolvedValue([
-        {
-          granted: true,
-          permission: { module: "roles", action: "view" },
-        },
-      ]);
-      return prisma;
+      (tx.rolePermission as { findMany: jest.Mock }).findMany.mockResolvedValue(
+        grantedRows,
+      );
+      return { tx, prisma };
     }
 
-    it("missing If-Match -> 412 PRECONDITION_FAILED", async () => {
-      const prisma = matrixPrisma();
-      const { service } = makeService({ prisma });
+    /**
+     * A fake RbacService.replaceRolePermissions that behaves like the
+     * real one towards the precondition: it runs the passed
+     * precondition with the locked tx before resolving.
+     */
+    function invokingReplace(tx: unknown, result: unknown) {
+      return jest.fn().mockImplementation(async (...args: unknown[]) => {
+        const options = args[3] as {
+          precondition?: (tx: unknown) => Promise<void>;
+        };
+        if (options?.precondition !== undefined) {
+          await options.precondition(tx);
+        }
+        return result;
+      });
+    }
+
+    it("missing If-Match -> 412 PRECONDITION_FAILED, replace never called", async () => {
+      const { prisma } = matrixPrisma();
+      const replace = jest.fn();
+      const { service } = makeService({
+        prisma,
+        rbac: { replaceRolePermissions: replace },
+      });
       await expect(
         service.updateRolePermissions(ROLE_ID, [], undefined, ACTOR),
       ).rejects.toMatchObject({
         status: 412,
         response: { error: "PRECONDITION_FAILED" },
       });
+      expect(replace).not.toHaveBeenCalled();
     });
 
-    it("stale etag -> 412 PRECONDITION_FAILED, replace never called", async () => {
-      const prisma = matrixPrisma();
-      const replace = jest.fn();
+    it("stale etag -> 412 from the atomic precondition inside the replace (FIX-ETAG-01)", async () => {
+      const { tx, prisma } = matrixPrisma();
+      const replace = invokingReplace(tx, {
+        roleId: ROLE_ID,
+        permissions: [],
+        cacheInvalidated: true,
+      });
       const { service } = makeService({
         prisma,
         rbac: { replaceRolePermissions: replace },
@@ -433,17 +465,22 @@ describe("RolesService (unit)", () => {
         status: 412,
         response: { error: "PRECONDITION_FAILED" },
       });
-      expect(replace).not.toHaveBeenCalled();
+      // The check moved INTO the replace: replace is called, and the
+      // precondition it receives is what rejects the stale etag.
+      expect(replace).toHaveBeenCalledTimes(1);
+      expect(replace.mock.calls[0][3]).toEqual(
+        expect.objectContaining({ precondition: expect.any(Function) }),
+      );
     });
 
-    it("matching etag -> delegates to RbacService, returns the new etag", async () => {
-      const prisma = matrixPrisma();
+    it("matching etag -> precondition passes on the locked tx, delegates, returns the new etag", async () => {
+      const { tx, prisma } = matrixPrisma();
       const newMatrix = [
         { module: "products", action: "create", granted: true },
         { module: "products", action: "view", granted: false },
         { module: "roles", action: "view", granted: true },
       ];
-      const replace = jest.fn().mockResolvedValue({
+      const replace = invokingReplace(tx, {
         roleId: ROLE_ID,
         permissions: newMatrix,
         cacheInvalidated: true,
@@ -458,11 +495,58 @@ describe("RolesService (unit)", () => {
         etag,
         ACTOR,
       );
-      expect(replace).toHaveBeenCalledWith(ROLE_ID, newMatrix, ACTOR);
+      expect(replace).toHaveBeenCalledWith(
+        ROLE_ID,
+        newMatrix,
+        ACTOR,
+        expect.objectContaining({ precondition: expect.any(Function) }),
+      );
       expect(result.permissions).toEqual(newMatrix);
       expect(result.cacheInvalidated).toBe(true);
       expect(result.etag).toBe(computeRoleMatrixEtag(updatedAt, newMatrix));
       expect(result.etag).not.toBe(etag);
+    });
+
+    it("precondition reads the CURRENT matrix from the locked tx (mismatch after lock -> 412)", async () => {
+      const { tx, prisma } = matrixPrisma();
+      let captured: ((tx: unknown) => Promise<void>) | undefined;
+      const replace = jest
+        .fn()
+        .mockImplementation(async (...args: unknown[]) => {
+          const options = args[3] as {
+            precondition?: (tx: unknown) => Promise<void>;
+          };
+          captured = options.precondition;
+          // Run the precondition like the real RbacService does
+          // (after the lock), so the service call itself succeeds.
+          if (options.precondition !== undefined) {
+            await options.precondition(tx);
+          }
+          return { roleId: ROLE_ID, permissions: [], cacheInvalidated: true };
+        });
+      const { service } = makeService({
+        prisma,
+        rbac: { replaceRolePermissions: replace },
+      });
+      await service.updateRolePermissions(ROLE_ID, [], etag, ACTOR);
+      expect(captured).toBeDefined();
+      const precondition = captured as (tx: unknown) => Promise<void>;
+      // The locked tx state matches the etag: the precondition passes.
+      await expect(precondition(tx)).resolves.toBeUndefined();
+      // Another writer committed first, so the locked tx state changed:
+      // the same etag is now stale and the precondition rejects 412.
+      (tx.rolePermission as { findMany: jest.Mock }).findMany.mockResolvedValue(
+        [
+          {
+            granted: true,
+            permission: { module: "products", action: "view" },
+          },
+        ],
+      );
+      await expect(precondition(tx)).rejects.toMatchObject({
+        status: 412,
+        response: { error: "PRECONDITION_FAILED" },
+      });
     });
   });
 
