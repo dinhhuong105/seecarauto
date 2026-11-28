@@ -6,9 +6,15 @@ import { RbacException, type RbacValidationDetail } from "./rbac.errors";
 // every permission change. M02-06 provides it; M06-02/03/04 endpoints
 // call it (via RbacAuditService) inside their own transactions.
 //
+// M03-01 (GAP-07) extends it NARROWLY with the 3 product actions
+// (product.created / product.updated / product.deleted, entityType
+// PRODUCT) — same helper, same rules, no refactor of the audit
+// architecture. The 7 RBAC actions and their behaviour are unchanged.
+//
 // Rules enforced here, in one place:
-// - Action must be one of the 7 RBAC actions (RB-11); entityType must
-//   match the action's entity (role.* -> ROLE, user.* -> USER).
+// - Action must be one of the catalog actions (7 RBAC + 3 product);
+//   entityType must match the action's entity (role.* -> ROLE,
+//   user.* -> USER, product.* -> PRODUCT).
 // - actorId/entityId must be UUIDs (the AuditLog columns are UUID).
 // - before/after may only contain permission data (codes, granted flags,
 //   role names/ids) — any key that smells like a credential or secret
@@ -26,11 +32,14 @@ export const RBAC_AUDIT_ACTIONS = [
   "user.roles_assigned",
   "user.roles_removed",
   "user.permissions_updated",
+  "product.created",
+  "product.updated",
+  "product.deleted",
 ] as const;
 
 export type RbacAuditAction = (typeof RBAC_AUDIT_ACTIONS)[number];
 
-export type RbacAuditEntityType = "ROLE" | "USER";
+export type RbacAuditEntityType = "ROLE" | "USER" | "PRODUCT";
 
 export interface RbacAuditInput {
   actorId: string;
@@ -115,7 +124,9 @@ export async function recordRbacAudit(
     "role.",
   )
     ? "ROLE"
-    : "USER";
+    : input.action.startsWith("product.")
+      ? "PRODUCT"
+      : "USER";
   if (input.entityType !== expectedEntityType) {
     throw RbacException.validationError([
       {
