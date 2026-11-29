@@ -36,7 +36,30 @@ import { RequirePermission } from "./require-permission.decorator";
 import { RBAC_REQUIRED_PERMISSION_KEY } from "./require-permission.decorator";
 import { RolesController } from "../roles/roles.controller";
 import { UsersController } from "../users/users.controller";
-import { PERMISSION_CATALOG } from "../../prisma/seed-permissions";
+
+// The catalog is read from the seed file as TEXT, not imported:
+// importing backend/prisma/seed-permissions.ts from a spec under src/
+// breaks `tsc --noEmit` (TS6059 — the file is outside rootDir ./src),
+// while the e2e specs under backend/test/ are not typechecked by the
+// backend tsconfig at all. The regex below matches only the
+// `{ module: "x", action: "y" }` object literals of PERMISSION_CATALOG
+// (quoted string values — `{ module: true, ... }` selects and
+// `{ module, action }` shorthand in the seed function do not match).
+// The 39-entry count assertion fails loudly if the format drifts.
+function loadCatalogCodes(): Set<string> {
+  const file = path.resolve(__dirname, "../../prisma/seed-permissions.ts");
+  if (!fs.existsSync(file)) {
+    throw new Error(`seed-permissions file missing: ${file}`);
+  }
+  const text = fs.readFileSync(file, "utf8");
+  const codes = new Set<string>();
+  const entryRe = /\{\s*module:\s*"([^"]+)",\s*action:\s*"([^"]+)"\s*\}/g;
+  let match: RegExpExecArray | null;
+  while ((match = entryRe.exec(text)) !== null) {
+    codes.add(`${match[1]}.${match[2]}`);
+  }
+  return codes;
+}
 
 const reflector = new Reflector();
 
@@ -407,9 +430,7 @@ describe("guard coverage (M06-05, AC-05)", () => {
   });
 
   it("every admin code in OpenAPI is in the permission catalog (except '*')", () => {
-    const catalogCodes = new Set(
-      PERMISSION_CATALOG.map((entry) => `${entry.module}.${entry.action}`),
-    );
+    const catalogCodes = loadCatalogCodes();
     expect(catalogCodes.size).toBe(EXPECTED_CATALOG_SIZE);
     const missing: string[] = [];
     for (const [pathTemplate, operations] of Object.entries(openApi.paths)) {
