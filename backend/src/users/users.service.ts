@@ -164,10 +164,20 @@ export class UsersService {
     }
     const details: RbacValidationDetail[] = [];
     permissions.forEach((item, i) => {
-      const record = item as Record<string, unknown>;
+      // A null/non-object item has no usable fields (the pipe normally
+      // rejects non-object items first with NESTEDVALIDATION; null slips
+      // through, so treat it as "all fields missing" instead of crashing).
+      const record = (item ?? {}) as Record<string, unknown>;
       for (const field of REQUIRED_FIELDS) {
         const value = record[field];
-        if (value === undefined || value === null) {
+        // granted: null is VALID (deletes the override, GAP-03); only
+        // undefined means "granted is missing". module/action accept no
+        // null — a null value there is as unusable as a missing one.
+        const missing =
+          field === "granted"
+            ? value === undefined
+            : value === undefined || value === null;
+        if (missing) {
           details.push({
             field: `permissions[${i}].${field}`,
             code: "REQUIRED",
