@@ -12,6 +12,7 @@ import { RedisModule } from "./redis/redis.module";
 import { validateRedisEnv } from "./redis/redis.config";
 import { RolesModule } from "./roles/roles.module";
 import { SearchModule } from "./search/search.module";
+import { UsersModule } from "./users/users.module";
 import { validateMeilisearchEnv } from "./search/meilisearch.config";
 
 @Module({
@@ -37,6 +38,9 @@ import { validateMeilisearchEnv } from "./search/meilisearch.config";
     RolesModule,
     // M06-03: Permission Catalog API (1 endpoint, RB-15).
     PermissionsCatalogModule,
+    // M06-04: User Role Assignment & User Permission Exceptions
+    // (4 endpoints, RB-15).
+    UsersModule,
   ],
   controllers: [AppController],
   providers: [AppService],
