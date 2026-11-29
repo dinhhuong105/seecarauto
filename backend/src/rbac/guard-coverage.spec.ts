@@ -1,6 +1,7 @@
 // Guard-coverage metadata scan (M06-05 Step 1, AC-05 — FIX-01/FIX-02,
 // Rev 02: FIX-04 public allowlist + FIX-05 controller discovery,
-// Rev 03: FIX-06 (file, name) controller identity + FIX-07 AST discovery).
+// Rev 03: FIX-06 (file, name) controller identity + FIX-07 AST discovery,
+// Rev 04: FIX-08 single structure binding discovery to the scan set).
 //
 // Unit spec, no HTTP/DB/Redis. It enumerates every route handler of the
 // five production controllers, mirrors exactly how PermissionsGuard reads
@@ -19,7 +20,8 @@
 // System routes GET /api/v1 and GET /api/v1/health are the only
 // allowlisted exceptions (brief §3/F-10). Anything unclassified FAILs.
 // A glob completeness check + a @Controller discovery scan (FIX-05,
-// refined by FIX-06 (file, name) identity and FIX-07 AST discovery) +
+// refined by FIX-06 (file, name) identity and FIX-07 AST discovery,
+// bound to the scan set by FIX-08) +
 // a 17-handler tripwire catch controllers or handlers added without
 // updating this scan on purpose.
 
@@ -71,38 +73,64 @@ function loadCatalogCodes(): Set<string> {
 
 const reflector = new Reflector();
 
-// Controllers scanned by this spec — every production controller on the
-// branch. The glob test below FAILs if a controller file exists whose
-// class is not in this list, so a new controller cannot slip past.
-const SCANNED_CONTROLLERS = [
-  AppController,
-  AuthController,
-  RolesController,
-  PermissionsCatalogController,
-  UsersController,
-] as const;
-
-// FIX-06: a controller is identified by its (file, name) pair, not by
-// class name alone — a new controller in a different file with the SAME
-// name as a scanned controller must not be merged away. `file` is the
-// path relative to backend/src (forward slashes). This list is the
-// identity used for discovery comparison; SCANNED_CONTROLLERS above is
-// the class list used for handler scanning. Keep both in sync.
+// FIX-06/FIX-08: a controller is identified by its (file, name) pair,
+// not by class name alone — a new controller in a different file with
+// the SAME name as a scanned controller must not be merged away. `file`
+// is the path relative to backend/src (forward slashes). There is ONE
+// single structure binding each controller class to its identity: the
+// class list fed to scanController() AND the identity list compared
+// with AST discovery are both derived from it (FIX-08), so the two
+// cannot drift apart — there is no second hand-maintained list to keep
+// in sync. Entries are ordered by (file, name), the same order
+// findControllerClasses() returns. The glob test below FAILs if a
+// controller file exists whose class is not in this list, so a new
+// controller cannot slip past.
 interface ControllerIdentity {
   file: string;
   name: string;
 }
 
-const EXPECTED_CONTROLLERS: readonly ControllerIdentity[] = [
-  { file: "app.controller.ts", name: "AppController" },
-  { file: "auth/auth.controller.ts", name: "AuthController" },
+interface ScannedController {
+  // The controller class. Typed as unknown because Nest controller
+  // constructors take injected services; the single consumption point
+  // (the handlers scan below) casts to ControllerClass, as before.
+  controller: unknown;
+  file: string;
+  name: string;
+}
+
+const SCANNED_CONTROLLERS: readonly ScannedController[] = [
   {
+    controller: AppController,
+    file: "app.controller.ts",
+    name: "AppController",
+  },
+  {
+    controller: AuthController,
+    file: "auth/auth.controller.ts",
+    name: "AuthController",
+  },
+  {
+    controller: PermissionsCatalogController,
     file: "permissions-catalog/permissions-catalog.controller.ts",
     name: "PermissionsCatalogController",
   },
-  { file: "roles/roles.controller.ts", name: "RolesController" },
-  { file: "users/users.controller.ts", name: "UsersController" },
+  {
+    controller: RolesController,
+    file: "roles/roles.controller.ts",
+    name: "RolesController",
+  },
+  {
+    controller: UsersController,
+    file: "users/users.controller.ts",
+    name: "UsersController",
+  },
 ];
+
+// Identities compared with AST discovery — derived from the single
+// SCANNED_CONTROLLERS structure above (FIX-08), never hand-maintained.
+const SCANNED_IDENTITIES: readonly ControllerIdentity[] =
+  SCANNED_CONTROLLERS.map(({ file, name }) => ({ file, name }));
 
 function controllerIdentityKey(identity: ControllerIdentity): string {
   return `${identity.file}\0${identity.name}`;
@@ -588,8 +616,8 @@ class FakePublicNotAllowlistedController {
 
 describe("guard coverage (M06-05, AC-05)", () => {
   const openApi = loadOpenApiDoc();
-  const handlers = SCANNED_CONTROLLERS.flatMap((controller) =>
-    scanController(controller as unknown as ControllerClass),
+  const handlers = SCANNED_CONTROLLERS.flatMap((entry) =>
+    scanController(entry.controller as unknown as ControllerClass),
   );
 
   it("finds exactly the 5 production controller files (glob completeness)", () => {
@@ -597,7 +625,7 @@ describe("guard coverage (M06-05, AC-05)", () => {
     const files = findControllerFiles(srcDir);
     expect(files).toHaveLength(SCANNED_CONTROLLERS.length);
     const scannedNames = new Set(
-      SCANNED_CONTROLLERS.map((controller) => controller.name),
+      SCANNED_CONTROLLERS.map((entry) => entry.name),
     );
     for (const file of files) {
       expect(scannedNames.has(expectedClassName(file))).toBe(true);
@@ -661,10 +689,37 @@ describe("guard coverage (M06-05, AC-05)", () => {
     expect(missing).toEqual([]);
   });
 
-  it("discovers exactly the 5 production @Controller classes (FIX-05/FIX-06/FIX-07)", () => {
+  it("discovers exactly the 5 production @Controller classes (FIX-05/FIX-06/FIX-07/FIX-08)", () => {
     const srcDir = path.resolve(__dirname, "..");
-    expect(findControllerClasses(srcDir)).toEqual([...EXPECTED_CONTROLLERS]);
-    expect(findUnscannedControllers(srcDir, EXPECTED_CONTROLLERS)).toEqual([]);
+    // FIX-08: the identities compared here are derived from the SAME
+    // single SCANNED_CONTROLLERS structure that feeds scanController(),
+    // so discovery and handler scanning cannot drift apart. The sorted
+    // toEqual is a BIDIRECTIONAL check: equal sorted arrays prove both
+    // that every AST-discovered controller is in the scan set AND that
+    // no scanned controller is missing from AST discovery.
+    expect(findControllerClasses(srcDir)).toEqual(
+      [...SCANNED_IDENTITIES].sort(compareIdentities),
+    );
+    expect(findUnscannedControllers(srcDir, SCANNED_IDENTITIES)).toEqual([]);
+    // Every identity is unique: a duplicate (file, name) pair would
+    // silently collapse in the Set comparison inside
+    // findUnscannedControllers.
+    expect(new Set(SCANNED_IDENTITIES.map(controllerIdentityKey)).size).toBe(
+      SCANNED_CONTROLLERS.length,
+    );
+  });
+
+  it("negative control: dropping a controller from the scan list is caught (FIX-08)", () => {
+    const srcDir = path.resolve(__dirname, "..");
+    // Derive a reduced scan list that omits UsersController: the
+    // completeness check must flag exactly that controller as
+    // unscanned, proving a dropped controller cannot slip past.
+    const reduced = SCANNED_IDENTITIES.filter(
+      (identity) => identity.name !== "UsersController",
+    );
+    expect(findUnscannedControllers(srcDir, reduced)).toEqual([
+      { file: "users/users.controller.ts", name: "UsersController" },
+    ]);
   });
 
   it("negative control: @Controller class outside the scanned list is flagged (FIX-05)", () => {
@@ -677,7 +732,7 @@ describe("guard coverage (M06-05, AC-05)", () => {
         `@Controller("hidden")\nexport class HiddenController {}\n`,
       );
       expect(findControllerFiles(tmpDir)).toEqual([]);
-      expect(findUnscannedControllers(tmpDir, EXPECTED_CONTROLLERS)).toEqual([
+      expect(findUnscannedControllers(tmpDir, SCANNED_IDENTITIES)).toEqual([
         { file: "hidden-routes.ts", name: "HiddenController" },
       ]);
     } finally {
@@ -697,13 +752,13 @@ describe("guard coverage (M06-05, AC-05)", () => {
         path.join(tmpDir, "other", "roles.controller.ts"),
         `@Controller("other-roles")\nexport class RolesController {}\n`,
       );
-      expect(EXPECTED_CONTROLLERS.map((identity) => identity.name)).toContain(
+      expect(SCANNED_IDENTITIES.map((identity) => identity.name)).toContain(
         "RolesController",
       );
       expect(findControllerClasses(tmpDir)).toEqual([
         { file: "other/roles.controller.ts", name: "RolesController" },
       ]);
-      expect(findUnscannedControllers(tmpDir, EXPECTED_CONTROLLERS)).toEqual([
+      expect(findUnscannedControllers(tmpDir, SCANNED_IDENTITIES)).toEqual([
         { file: "other/roles.controller.ts", name: "RolesController" },
       ]);
     } finally {
@@ -725,13 +780,13 @@ describe("guard coverage (M06-05, AC-05)", () => {
         { file: "two-controllers.ts", name: "FirstController" },
         { file: "two-controllers.ts", name: "SecondController" },
       ]);
-      expect(findUnscannedControllers(tmpDir, EXPECTED_CONTROLLERS)).toEqual([
+      expect(findUnscannedControllers(tmpDir, SCANNED_IDENTITIES)).toEqual([
         { file: "two-controllers.ts", name: "FirstController" },
         { file: "two-controllers.ts", name: "SecondController" },
       ]);
       expect(
         findUnscannedControllers(tmpDir, [
-          ...EXPECTED_CONTROLLERS,
+          ...SCANNED_IDENTITIES,
           { file: "two-controllers.ts", name: "FirstController" },
         ]),
       ).toEqual([{ file: "two-controllers.ts", name: "SecondController" }]);
