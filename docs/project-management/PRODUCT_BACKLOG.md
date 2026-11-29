@@ -178,7 +178,7 @@ chưa chốt nhưng không chặn thiết kế).
 | --- | --- | --- | --- | --- | --- |
 | M06-01 | Admin users + bootstrap Super Admin | Bảng users (G-04); tạo tài khoản admin đầu tiên (bootstrap Super Admin — API chưa có endpoint tạo users, M01-05 đã ghi) | Critical | M02-01, M02-05; G-04 | BACKLOG |
 | M06-02 | Roles CRUD | CRUD vai trò (FR-082) | Critical | M02-06 | DONE — Stage 2 Pha 2 Revision 02 ACCEPTED 29/11/2026 (commit 0d3bee9; Pha 1 Backend ACCEPTED 28/11/2026, commit 64272e7); release gate M06-08 CLOSED |
-| M06-03 | Permissions + role_permissions matrix | Ma trận role × module × action, checkbox + Select All/None theo module (FR-080) | Critical | M02-06 | DONE — Stage 2 Pha 2 ACCEPTED 29/11/2026 (commit b3786da; Stage 1 ACCEPTED Revision 03, commit 5c653e8; Pha 1 Backend ACCEPTED Revision 01, commit a7bb966; Bước 4 ACCEPTED 29/11/2026, FIX-B4-01 CDP 401 PASS; crosscheck 36/36) |
+| M06-03 | Permission Catalog API/UI | Danh mục quyền theo module/action, chỉ xem (FR-080) | Critical | M02-06 | DONE — Stage 2 Pha 2 ACCEPTED 29/11/2026 (commit b3786da; Stage 1 ACCEPTED Revision 03, commit 5c653e8; Pha 1 Backend ACCEPTED Revision 01, commit a7bb966; Bước 4 ACCEPTED 29/11/2026, FIX-B4-01 CDP 401 PASS; crosscheck 36/36) |
 | M06-04 | user_roles + user_permissions exceptions | Gán vai trò; ngoại lệ user_permissions (FR-083) | High | M06-02, M06-03 | BACKLOG |
 | M06-05 | RBAC middleware (backend enforcement) | Backend kiểm tra mọi request (FR-086 — frontend chỉ ẩn nút); hiệu lực sau khi invalidate cache (FR-081) | Critical | M02-06, M06-03 | BACKLOG |
 | M06-06 | Admin dashboard | Dashboard số liệu thật (FR-075); shortcut (FR-076); hiển thị theo quyền, trường không được xem → null (FR-077) | High | M06-05; M01-05 | BACKLOG |
