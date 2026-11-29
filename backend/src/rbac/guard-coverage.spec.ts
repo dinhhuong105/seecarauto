@@ -1,0 +1,448 @@
+// Guard-coverage metadata scan (M06-05 Step 1, AC-05 — FIX-01/FIX-02).
+//
+// Unit spec, no HTTP/DB/Redis. It enumerates every route handler of the
+// five production controllers, mirrors exactly how PermissionsGuard reads
+// metadata (Reflector.getAllAndOverride on [handler, class], guards merged
+// class + handler), and classifies each handler into exactly one approved
+// group against docs/api/openapi.yaml (parsed at runtime, never hard-coded):
+//   (a) approved public — no guards, no @RequirePermission
+//   (b) specific permission — exactly {JwtAuthGuard, PermissionsGuard}
+//       + @RequirePermission equal to the OpenAPI code
+//   (c) JWT-only `*` (GET /me, POST /logout) — exactly {JwtAuthGuard},
+//       no PermissionsGuard, no @RequirePermission
+//   (d) PermissionsGuard without @RequirePermission — FAIL (fail-closed)
+//   (e) handler not declared in OpenAPI and not a system route — FAIL
+// System routes GET /api/v1 and GET /api/v1/health are the only
+// allowlisted exceptions (brief §3/F-10). Anything unclassified FAILs.
+// A glob completeness check + a 17-handler tripwire catch controllers or
+// handlers added without updating this scan on purpose.
+
+import * as fs from "node:fs";
+import * as path from "node:path";
+import * as yaml from "js-yaml";
+import { Controller, Get, RequestMethod, UseGuards } from "@nestjs/common";
+import {
+  GUARDS_METADATA,
+  METHOD_METADATA,
+  PATH_METADATA,
+} from "@nestjs/common/constants";
+import { Reflector } from "@nestjs/core";
+import { AppController } from "../app.controller";
+import { AuthController } from "../auth/auth.controller";
+import { JwtAuthGuard } from "../auth/jwt-auth.guard";
+import { PermissionsCatalogController } from "../permissions-catalog/permissions-catalog.controller";
+import { PermissionsGuard } from "./permissions.guard";
+import { RequirePermission } from "./require-permission.decorator";
+import { RBAC_REQUIRED_PERMISSION_KEY } from "./require-permission.decorator";
+import { RolesController } from "../roles/roles.controller";
+import { UsersController } from "../users/users.controller";
+import { PERMISSION_CATALOG } from "../../prisma/seed-permissions";
+
+const reflector = new Reflector();
+
+// Controllers scanned by this spec — every production controller on the
+// branch. The glob test below FAILs if a controller file exists whose
+// class is not in this list, so a new controller cannot slip past.
+const SCANNED_CONTROLLERS = [
+  AppController,
+  AuthController,
+  RolesController,
+  PermissionsCatalogController,
+  UsersController,
+] as const;
+
+type ControllerClass = (new (...args: never[]) => unknown) & {
+  prototype: Record<string, unknown>;
+};
+
+type HttpMethod = "get" | "post" | "put" | "patch" | "delete";
+
+interface OpenApiOperation {
+  "x-required-permission"?: string | null;
+}
+
+interface OpenApiDoc {
+  paths: Record<string, Partial<Record<HttpMethod, OpenApiOperation>>>;
+  // Base path from servers[0].url (e.g. "/api/v1"): OpenAPI path keys are
+  // server-relative ("/roles"), while runtime routes carry the full
+  // prefix ("/api/v1/roles"). The lookup strips this prefix.
+  basePath: string;
+}
+
+interface ScannedHandler {
+  controller: string;
+  methodName: string;
+  httpMethod: HttpMethod;
+  fullPath: string;
+  guards: unknown[];
+  permission: string | undefined;
+}
+
+type ClassificationGroup =
+  | "a-public"
+  | "b-permission"
+  | "c-jwt-only"
+  | "d-missing-metadata"
+  | "e-undeclared"
+  | "system";
+
+interface Classification {
+  group: ClassificationGroup;
+  ok: boolean;
+  reason: string;
+}
+
+// System routes allowed to stand outside OpenAPI (brief §3/F-10):
+// the API root greeting and the Docker/LB health check.
+const SYSTEM_ALLOWLIST = new Set(["GET /api/v1", "GET /api/v1/health"]);
+
+// Expected handler count (brief §2.2, counted from code):
+// App 2 + Auth 4 + Roles 6 + Catalog 1 + Users 4.
+const EXPECTED_HANDLER_COUNT = 17;
+const EXPECTED_CATALOG_SIZE = 39;
+
+const METHOD_NAMES: Record<number, HttpMethod | undefined> = {
+  [RequestMethod.GET]: "get",
+  [RequestMethod.POST]: "post",
+  [RequestMethod.PUT]: "put",
+  [RequestMethod.PATCH]: "patch",
+  [RequestMethod.DELETE]: "delete",
+};
+
+function normalizePath(base: string, route: string): string {
+  const joined = `/api/v1/${base}/${route}`
+    .replace(/\/+/g, "/")
+    .replace(/:([A-Za-z0-9_]+)/g, "{$1}");
+  return joined.length > 1 ? joined.replace(/\/$/, "") : joined;
+}
+
+function scanHandler(
+  controller: ControllerClass,
+  methodName: string,
+): ScannedHandler | null {
+  const handler = controller.prototype[methodName];
+  if (typeof handler !== "function") {
+    return null;
+  }
+  const routePath = Reflect.getMetadata(PATH_METADATA, handler) as
+    string | undefined;
+  const routeMethod = Reflect.getMetadata(METHOD_METADATA, handler) as
+    number | undefined;
+  if (routePath === undefined || routeMethod === undefined) {
+    // Not a route handler (internal helper, if any) — not scanned.
+    return null;
+  }
+  const httpMethod = METHOD_NAMES[routeMethod];
+  if (httpMethod === undefined) {
+    throw new Error(
+      `Unsupported RequestMethod ${routeMethod} on ${controller.name}.${methodName}`,
+    );
+  }
+  const basePath =
+    (Reflect.getMetadata(PATH_METADATA, controller) as string | undefined) ??
+    "/";
+  const classGuards =
+    (Reflect.getMetadata(GUARDS_METADATA, controller) as
+      unknown[] | undefined) ?? [];
+  const handlerGuards =
+    (Reflect.getMetadata(GUARDS_METADATA, handler) as unknown[] | undefined) ??
+    [];
+  // Nest merges class-level and handler-level guards at runtime.
+  const guards = [...new Set([...classGuards, ...handlerGuards])];
+  // Same read as PermissionsGuard (permissions.guard.ts:50-53).
+  const permission = reflector.getAllAndOverride<string>(
+    RBAC_REQUIRED_PERMISSION_KEY,
+    [handler, controller],
+  );
+  return {
+    controller: controller.name,
+    methodName,
+    httpMethod,
+    fullPath: normalizePath(basePath, routePath),
+    guards,
+    permission,
+  };
+}
+
+export function scanController(controller: ControllerClass): ScannedHandler[] {
+  const handlers: ScannedHandler[] = [];
+  for (const name of Object.getOwnPropertyNames(controller.prototype)) {
+    if (name === "constructor") {
+      continue;
+    }
+    const scanned = scanHandler(controller, name);
+    if (scanned !== null) {
+      handlers.push(scanned);
+    }
+  }
+  return handlers;
+}
+
+export function loadOpenApiDoc(): OpenApiDoc {
+  const file = path.resolve(__dirname, "../../../docs/api/openapi.yaml");
+  if (!fs.existsSync(file)) {
+    throw new Error(`OpenAPI file missing: ${file}`);
+  }
+  const raw: unknown = yaml.load(fs.readFileSync(file, "utf8"));
+  if (typeof raw !== "object" || raw === null || !("paths" in raw)) {
+    throw new Error("OpenAPI doc has no paths object");
+  }
+  const paths: unknown = (raw as { paths: unknown }).paths;
+  if (typeof paths !== "object" || paths === null) {
+    throw new Error("OpenAPI paths is not an object");
+  }
+  const servers: unknown = (raw as { servers?: unknown }).servers;
+  if (!Array.isArray(servers) || servers.length === 0) {
+    throw new Error("OpenAPI doc has no servers entry to derive basePath");
+  }
+  const firstUrl = (servers[0] as { url?: unknown }).url;
+  if (typeof firstUrl !== "string") {
+    throw new Error("OpenAPI servers[0].url is not a string");
+  }
+  const basePath = new URL(firstUrl).pathname.replace(/\/$/, "");
+  return { paths: paths as OpenApiDoc["paths"], basePath };
+}
+
+export function classifyHandler(
+  handler: ScannedHandler,
+  openApi: OpenApiDoc,
+): Classification {
+  const key = `${handler.httpMethod.toUpperCase()} ${handler.fullPath}`;
+  // OpenAPI path keys are server-relative; strip the base path first.
+  const openApiPath = handler.fullPath.startsWith(openApi.basePath)
+    ? handler.fullPath.slice(openApi.basePath.length) || "/"
+    : handler.fullPath;
+  const operation = openApi.paths[openApiPath]?.[handler.httpMethod];
+  if (operation === undefined) {
+    if (SYSTEM_ALLOWLIST.has(key)) {
+      if (handler.guards.length === 0 && handler.permission === undefined) {
+        return { group: "system", ok: true, reason: "system route, no guards" };
+      }
+      return {
+        group: "system",
+        ok: false,
+        reason: `system route ${key} must have no guards and no @RequirePermission`,
+      };
+    }
+    return {
+      group: "e-undeclared",
+      ok: false,
+      reason: `handler ${key} is not declared in OpenAPI and is not a system route`,
+    };
+  }
+  if (!("x-required-permission" in operation)) {
+    return {
+      group: "e-undeclared",
+      ok: false,
+      reason: `OpenAPI operation ${key} is missing x-required-permission`,
+    };
+  }
+  const required = operation["x-required-permission"];
+  if (required === null) {
+    // (a) Approved public endpoint.
+    if (handler.guards.length > 0) {
+      return {
+        group: "a-public",
+        ok: false,
+        reason: `public handler ${key} must not carry guards`,
+      };
+    }
+    if (handler.permission !== undefined) {
+      return {
+        group: "a-public",
+        ok: false,
+        reason: `public handler ${key} must not carry @RequirePermission`,
+      };
+    }
+    return { group: "a-public", ok: true, reason: "public, no guards" };
+  }
+  if (required === "*") {
+    // (c) JWT-only endpoint (GET /me, POST /logout).
+    if (handler.guards.length !== 1 || handler.guards[0] !== JwtAuthGuard) {
+      return {
+        group: "c-jwt-only",
+        ok: false,
+        reason: `JWT-only handler ${key} must carry exactly JwtAuthGuard`,
+      };
+    }
+    if (handler.permission !== undefined) {
+      return {
+        group: "c-jwt-only",
+        ok: false,
+        reason: `JWT-only handler ${key} must not carry @RequirePermission`,
+      };
+    }
+    return {
+      group: "c-jwt-only",
+      ok: true,
+      reason: "JWT-only, JwtAuthGuard only",
+    };
+  }
+  // Specific permission code.
+  if (handler.permission === undefined) {
+    if (handler.guards.includes(PermissionsGuard)) {
+      // (d) Guarded handler without declared permission.
+      return {
+        group: "d-missing-metadata",
+        ok: false,
+        reason: `handler ${key} carries PermissionsGuard but no @RequirePermission`,
+      };
+    }
+    return {
+      group: "b-permission",
+      ok: false,
+      reason: `handler ${key} is missing @RequirePermission (OpenAPI declares ${required})`,
+    };
+  }
+  const guardsOk =
+    handler.guards.length === 2 &&
+    handler.guards.includes(JwtAuthGuard) &&
+    handler.guards.includes(PermissionsGuard);
+  if (!guardsOk) {
+    return {
+      group: "b-permission",
+      ok: false,
+      reason: `handler ${key} must carry exactly JwtAuthGuard + PermissionsGuard`,
+    };
+  }
+  if (handler.permission !== required) {
+    return {
+      group: "b-permission",
+      ok: false,
+      reason: `handler ${key} requires ${handler.permission} but OpenAPI declares ${required}`,
+    };
+  }
+  return {
+    group: "b-permission",
+    ok: true,
+    reason: `permission ${required}`,
+  };
+}
+
+function findControllerFiles(srcDir: string): string[] {
+  const found: string[] = [];
+  const walk = (dir: string): void => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        walk(full);
+      } else if (
+        entry.isFile() &&
+        entry.name.endsWith(".controller.ts") &&
+        !entry.name.endsWith(".spec.ts")
+      ) {
+        found.push(full);
+      }
+    }
+  };
+  walk(srcDir);
+  return found.sort();
+}
+
+function expectedClassName(file: string): string {
+  const base = path.basename(file, ".controller.ts");
+  return (
+    base
+      .split(/[-_]/)
+      .map((part) => part[0].toUpperCase() + part.slice(1))
+      .join("") + "Controller"
+  );
+}
+
+// Fake controllers for the negative meta-tests (§3.6) — defined only in
+// this spec file, never in production, never picked up by the glob.
+@Controller("roles")
+class FakeGuardWithoutMetadataController {
+  @Get()
+  @UseGuards(JwtAuthGuard, PermissionsGuard)
+  listRoles(): string {
+    return "fake";
+  }
+}
+
+@Controller("roles")
+class FakePermissionWithoutJwtController {
+  @Get()
+  @UseGuards(PermissionsGuard)
+  @RequirePermission("roles.view")
+  listRoles(): string {
+    return "fake";
+  }
+}
+
+describe("guard coverage (M06-05, AC-05)", () => {
+  const openApi = loadOpenApiDoc();
+  const handlers = SCANNED_CONTROLLERS.flatMap((controller) =>
+    scanController(controller as unknown as ControllerClass),
+  );
+
+  it("finds exactly the 5 production controller files (glob completeness)", () => {
+    const srcDir = path.resolve(__dirname, "..");
+    const files = findControllerFiles(srcDir);
+    expect(files).toHaveLength(SCANNED_CONTROLLERS.length);
+    const scannedNames = new Set(
+      SCANNED_CONTROLLERS.map((controller) => controller.name),
+    );
+    for (const file of files) {
+      expect(scannedNames.has(expectedClassName(file))).toBe(true);
+    }
+  });
+
+  it("scans exactly 17 handlers (App 2 + Auth 4 + Roles 6 + Catalog 1 + Users 4)", () => {
+    expect(handlers).toHaveLength(EXPECTED_HANDLER_COUNT);
+  });
+
+  it("classifies every handler into exactly one approved group", () => {
+    const results = handlers.map((handler) => ({
+      handler: `${handler.httpMethod.toUpperCase()} ${handler.fullPath} (${handler.controller}.${handler.methodName})`,
+      result: classifyHandler(handler, openApi),
+    }));
+    const violations = results.filter((entry) => !entry.result.ok);
+    expect(violations).toEqual([]);
+    const groups = results.map((entry) => entry.result.group);
+    expect(groups.filter((group) => group === "b-permission")).toHaveLength(11);
+    expect(groups.filter((group) => group === "a-public")).toHaveLength(2);
+    expect(groups.filter((group) => group === "c-jwt-only")).toHaveLength(2);
+    expect(groups.filter((group) => group === "system")).toHaveLength(2);
+  });
+
+  it("every admin code in OpenAPI is in the permission catalog (except '*')", () => {
+    const catalogCodes = new Set(
+      PERMISSION_CATALOG.map((entry) => `${entry.module}.${entry.action}`),
+    );
+    expect(catalogCodes.size).toBe(EXPECTED_CATALOG_SIZE);
+    const missing: string[] = [];
+    for (const [pathTemplate, operations] of Object.entries(openApi.paths)) {
+      for (const [method, operation] of Object.entries(operations)) {
+        const code = operation["x-required-permission"];
+        if (code === undefined || code === null || code === "*") {
+          continue;
+        }
+        if (!catalogCodes.has(code)) {
+          missing.push(`${method.toUpperCase()} ${pathTemplate}: ${code}`);
+        }
+      }
+    }
+    expect(missing).toEqual([]);
+  });
+
+  it("negative control: PermissionsGuard without @RequirePermission is group (d) FAIL", () => {
+    const scanned = scanController(
+      FakeGuardWithoutMetadataController as unknown as ControllerClass,
+    );
+    expect(scanned).toHaveLength(1);
+    const result = classifyHandler(scanned[0], openApi);
+    expect(result.group).toBe("d-missing-metadata");
+    expect(result.ok).toBe(false);
+  });
+
+  it("negative control: @RequirePermission without JwtAuthGuard is group (b) FAIL", () => {
+    const scanned = scanController(
+      FakePermissionWithoutJwtController as unknown as ControllerClass,
+    );
+    expect(scanned).toHaveLength(1);
+    const result = classifyHandler(scanned[0], openApi);
+    expect(result.group).toBe("b-permission");
+    expect(result.ok).toBe(false);
+  });
+});
