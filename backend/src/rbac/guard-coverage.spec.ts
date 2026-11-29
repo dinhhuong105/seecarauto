@@ -1,5 +1,6 @@
 // Guard-coverage metadata scan (M06-05 Step 1, AC-05 — FIX-01/FIX-02,
-// Rev 02: FIX-04 public allowlist + FIX-05 controller discovery).
+// Rev 02: FIX-04 public allowlist + FIX-05 controller discovery,
+// Rev 03: FIX-06 (file, name) controller identity + FIX-07 AST discovery).
 //
 // Unit spec, no HTTP/DB/Redis. It enumerates every route handler of the
 // five production controllers, mirrors exactly how PermissionsGuard reads
@@ -17,13 +18,15 @@
 //   (e) handler not declared in OpenAPI and not a system route — FAIL
 // System routes GET /api/v1 and GET /api/v1/health are the only
 // allowlisted exceptions (brief §3/F-10). Anything unclassified FAILs.
-// A glob completeness check + a @Controller discovery scan (FIX-05) +
+// A glob completeness check + a @Controller discovery scan (FIX-05,
+// refined by FIX-06 (file, name) identity and FIX-07 AST discovery) +
 // a 17-handler tripwire catch controllers or handlers added without
 // updating this scan on purpose.
 
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import * as ts from "typescript";
 import * as yaml from "js-yaml";
 import { Controller, Get, RequestMethod, UseGuards } from "@nestjs/common";
 import {
@@ -78,6 +81,45 @@ const SCANNED_CONTROLLERS = [
   PermissionsCatalogController,
   UsersController,
 ] as const;
+
+// FIX-06: a controller is identified by its (file, name) pair, not by
+// class name alone — a new controller in a different file with the SAME
+// name as a scanned controller must not be merged away. `file` is the
+// path relative to backend/src (forward slashes). This list is the
+// identity used for discovery comparison; SCANNED_CONTROLLERS above is
+// the class list used for handler scanning. Keep both in sync.
+interface ControllerIdentity {
+  file: string;
+  name: string;
+}
+
+const EXPECTED_CONTROLLERS: readonly ControllerIdentity[] = [
+  { file: "app.controller.ts", name: "AppController" },
+  { file: "auth/auth.controller.ts", name: "AuthController" },
+  {
+    file: "permissions-catalog/permissions-catalog.controller.ts",
+    name: "PermissionsCatalogController",
+  },
+  { file: "roles/roles.controller.ts", name: "RolesController" },
+  { file: "users/users.controller.ts", name: "UsersController" },
+];
+
+function controllerIdentityKey(identity: ControllerIdentity): string {
+  return `${identity.file}\0${identity.name}`;
+}
+
+function compareIdentities(
+  a: ControllerIdentity,
+  b: ControllerIdentity,
+): number {
+  if (a.file !== b.file) {
+    return a.file < b.file ? -1 : 1;
+  }
+  if (a.name !== b.name) {
+    return a.name < b.name ? -1 : 1;
+  }
+  return 0;
+}
 
 type ControllerClass = (new (...args: never[]) => unknown) & {
   prototype: Record<string, unknown>;
@@ -433,38 +475,72 @@ function findControllerFiles(srcDir: string): string[] {
   return walkTsFiles(srcDir).filter((file) => file.endsWith(".controller.ts"));
 }
 
-// FIX-05: discover EVERY class decorated with @Controller in any
-// production .ts file under srcDir — not just *.controller.ts files.
-// A @Controller class in a differently-named file, or a second
-// @Controller class in an existing file, is found here. Spec files
+// FIX-07: discover EVERY class decorated with @Controller in any
+// production .ts file under srcDir, using the TypeScript compiler API
+// (AST) instead of a regex heuristic. A regex can miss a class when the
+// text between the decorator and the class declaration is long, or
+// mis-attribute the next class when the source is shaped unexpectedly;
+// the AST walk finds exactly the ClassDeclaration nodes that carry an
+// @Controller decorator, however many there are per file. Spec files
 // (*.spec.ts) are test code, not production, and are excluded — the
 // fake controllers defined in this spec file itself must not be counted.
-// The regex matches `@Controller(...)` followed (within a short window,
-// allowing for further decorators) by the class declaration; it is
-// verified against the real controllers by the test below.
-export function findControllerClasses(srcDir: string): string[] {
-  const classes = new Set<string>();
-  for (const file of walkTsFiles(srcDir)) {
-    const text = fs.readFileSync(file, "utf8");
-    const decoratorRe =
-      /@Controller\([^)]*\)[\s\S]{0,300}?\bclass\s+([A-Za-z_$][\w$]*)/g;
-    let match: RegExpExecArray | null;
-    while ((match = decoratorRe.exec(text)) !== null) {
-      classes.add(match[1]);
-    }
+// `typescript` is already a backend devDependency (no new dependency).
+function hasControllerDecorator(node: ts.ClassDeclaration): boolean {
+  const decorators =
+    ts.getDecorators(node) ??
+    (node as unknown as { decorators?: readonly ts.Decorator[] }).decorators;
+  if (decorators === undefined) {
+    return false;
   }
-  return [...classes].sort();
+  return decorators.some((decorator) => {
+    const expr = decorator.expression;
+    if (ts.isCallExpression(expr)) {
+      return (
+        ts.isIdentifier(expr.expression) &&
+        expr.expression.text === "Controller"
+      );
+    }
+    // Bare @Controller (no call) — accepted for robustness.
+    return ts.isIdentifier(expr) && expr.text === "Controller";
+  });
 }
 
-// FIX-05: production @Controller classes that are NOT in the scanned
-// list — empty when discovery is complete.
+export function findControllerClasses(srcDir: string): ControllerIdentity[] {
+  const found: ControllerIdentity[] = [];
+  for (const file of walkTsFiles(srcDir)) {
+    const text = fs.readFileSync(file, "utf8");
+    const sourceFile = ts.createSourceFile(
+      file,
+      text,
+      ts.ScriptTarget.Latest,
+      true,
+    );
+    const relativeFile = path.relative(srcDir, file).split(path.sep).join("/");
+    const visit = (node: ts.Node): void => {
+      if (ts.isClassDeclaration(node) && hasControllerDecorator(node)) {
+        // An anonymous class with @Controller cannot be a Nest
+        // controller in practice; record name "" so the completeness
+        // test fails loudly instead of silently skipping it.
+        found.push({ file: relativeFile, name: node.name?.text ?? "" });
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(sourceFile);
+  }
+  return found.sort(compareIdentities);
+}
+
+// FIX-06: production @Controller (file, name) pairs that are NOT in the
+// scanned list — empty when discovery is complete. Comparison is by
+// BOTH file and name: a pair is unscanned unless both match an expected
+// pair, so a same-named controller in another file is flagged.
 export function findUnscannedControllers(
   srcDir: string,
-  scanned: readonly { name: string }[],
-): string[] {
-  const scannedNames = new Set(scanned.map((controller) => controller.name));
+  scanned: readonly ControllerIdentity[],
+): ControllerIdentity[] {
+  const scannedKeys = new Set(scanned.map(controllerIdentityKey));
   return findControllerClasses(srcDir).filter(
-    (name) => !scannedNames.has(name),
+    (identity) => !scannedKeys.has(controllerIdentityKey(identity)),
   );
 }
 
@@ -585,16 +661,10 @@ describe("guard coverage (M06-05, AC-05)", () => {
     expect(missing).toEqual([]);
   });
 
-  it("discovers exactly the 5 production @Controller classes (FIX-05)", () => {
+  it("discovers exactly the 5 production @Controller classes (FIX-05/FIX-06/FIX-07)", () => {
     const srcDir = path.resolve(__dirname, "..");
-    expect(findControllerClasses(srcDir)).toEqual([
-      "AppController",
-      "AuthController",
-      "PermissionsCatalogController",
-      "RolesController",
-      "UsersController",
-    ]);
-    expect(findUnscannedControllers(srcDir, SCANNED_CONTROLLERS)).toEqual([]);
+    expect(findControllerClasses(srcDir)).toEqual([...EXPECTED_CONTROLLERS]);
+    expect(findUnscannedControllers(srcDir, EXPECTED_CONTROLLERS)).toEqual([]);
   });
 
   it("negative control: @Controller class outside the scanned list is flagged (FIX-05)", () => {
@@ -607,9 +677,64 @@ describe("guard coverage (M06-05, AC-05)", () => {
         `@Controller("hidden")\nexport class HiddenController {}\n`,
       );
       expect(findControllerFiles(tmpDir)).toEqual([]);
-      expect(findUnscannedControllers(tmpDir, SCANNED_CONTROLLERS)).toEqual([
-        "HiddenController",
+      expect(findUnscannedControllers(tmpDir, EXPECTED_CONTROLLERS)).toEqual([
+        { file: "hidden-routes.ts", name: "HiddenController" },
       ]);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it("negative control: same-named controller in another file is flagged (FIX-06)", () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "m0605-r03-"));
+    try {
+      // Same class name as a scanned controller, but in a DIFFERENT
+      // file: identity is (file, name), so this pair must be flagged
+      // even though "RolesController" alone is a scanned name — the
+      // old name-only comparison would have returned [] here.
+      fs.mkdirSync(path.join(tmpDir, "other"), { recursive: true });
+      fs.writeFileSync(
+        path.join(tmpDir, "other", "roles.controller.ts"),
+        `@Controller("other-roles")\nexport class RolesController {}\n`,
+      );
+      expect(EXPECTED_CONTROLLERS.map((identity) => identity.name)).toContain(
+        "RolesController",
+      );
+      expect(findControllerClasses(tmpDir)).toEqual([
+        { file: "other/roles.controller.ts", name: "RolesController" },
+      ]);
+      expect(findUnscannedControllers(tmpDir, EXPECTED_CONTROLLERS)).toEqual([
+        { file: "other/roles.controller.ts", name: "RolesController" },
+      ]);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it("negative control: a second @Controller class in the same file is found (FIX-07)", () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "m0605-r03-"));
+    try {
+      // Two decorated classes in ONE file: the AST walk must find
+      // both, not just the first. The second one is flagged even when
+      // the first is treated as scanned.
+      fs.writeFileSync(
+        path.join(tmpDir, "two-controllers.ts"),
+        `@Controller("first")\nexport class FirstController {}\n\n@Controller("second")\nexport class SecondController {}\n`,
+      );
+      expect(findControllerClasses(tmpDir)).toEqual([
+        { file: "two-controllers.ts", name: "FirstController" },
+        { file: "two-controllers.ts", name: "SecondController" },
+      ]);
+      expect(findUnscannedControllers(tmpDir, EXPECTED_CONTROLLERS)).toEqual([
+        { file: "two-controllers.ts", name: "FirstController" },
+        { file: "two-controllers.ts", name: "SecondController" },
+      ]);
+      expect(
+        findUnscannedControllers(tmpDir, [
+          ...EXPECTED_CONTROLLERS,
+          { file: "two-controllers.ts", name: "FirstController" },
+        ]),
+      ).toEqual([{ file: "two-controllers.ts", name: "SecondController" }]);
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
