@@ -37,11 +37,23 @@ export class PermissionsCatalogController {
   @ApiResponse({
     status: 429,
     description: "Vượt rate limit admin (kèm header Retry-After)",
+    headers: {
+      "Retry-After": {
+        description: "Số giây nên chờ trước khi thử lại",
+        schema: { type: "string", example: "60" },
+      },
+    },
   })
   @ApiResponse({
     status: 503,
     description:
-      "Không xác minh được quyền / không đọc được catalog (kèm header Retry-After khi biết)",
+      "Không xác minh được quyền / không đọc được catalog (kèm header Retry-After)",
+    headers: {
+      "Retry-After": {
+        description: "Số giây nên chờ trước khi thử lại (mặc định 5)",
+        schema: { type: "string", example: "5" },
+      },
+    },
   })
   async listPermissions() {
     const data = await this.catalogService.listCatalog();
