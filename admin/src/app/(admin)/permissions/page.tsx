@@ -55,7 +55,7 @@ export default function PermissionsPage() {
       setStatus("ready");
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
-        setLoginMessage(err.message);
+        setLoginMessage("Phiên đăng nhập đã hết hạn.");
         setDenied("login");
         return;
       }

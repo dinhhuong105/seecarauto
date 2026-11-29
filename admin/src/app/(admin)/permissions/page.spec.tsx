@@ -130,7 +130,7 @@ describe("PermissionsPage", () => {
       jsonResponse(
         {
           statusCode: 401,
-          message: "Phiên đăng nhập đã hết hạn.",
+          message: "Bạn chưa đăng nhập.",
           error: "UNAUTHENTICATED",
         },
         401,
