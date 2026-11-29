@@ -15,7 +15,14 @@ async function bootstrap() {
     process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000",
     process.env.NEXT_PUBLIC_ADMIN_URL ?? "http://localhost:3001",
   ];
-  app.enableCors({ origin: allowedOrigins });
+  // M06-02 Pha 2 Rev 02 (P-07): expose ETag so the admin (another origin)
+  // can read it for If-Match on PUT matrix (API_SPEC §15). No contract
+  // change — ETag/If-Match already exist; this only makes the header
+  // readable cross-origin.
+  app.enableCors({
+    origin: allowedOrigins,
+    exposedHeaders: ["ETag"],
+  });
 
   // Swagger / OpenAPI docs at /api/docs.
   const swaggerConfig = new DocumentBuilder()
