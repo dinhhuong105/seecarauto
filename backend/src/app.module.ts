@@ -3,6 +3,7 @@ import { ConfigModule } from "@nestjs/config";
 import { AppController } from "./app.controller";
 import { AppService } from "./app.service";
 import { AuthModule } from "./auth/auth.module";
+import { PermissionsCatalogModule } from "./permissions-catalog/permissions-catalog.module";
 import { validateAuthEnv } from "./auth/auth.config";
 import { PrismaModule } from "./prisma/prisma.module";
 import { QueueModule } from "./queue/queue.module";
@@ -34,6 +35,8 @@ import { validateMeilisearchEnv } from "./search/meilisearch.config";
     RbacModule,
     // M06-02: Roles CRUD endpoints (6 operations, RB-15).
     RolesModule,
+    // M06-03: Permission Catalog API (1 endpoint, RB-15).
+    PermissionsCatalogModule,
   ],
   controllers: [AppController],
   providers: [AppService],
