@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useMemo } from "react";
 import { Button, Input, Select } from "@seecarauto/ui";
 import type { PaginationMeta, RoleListItem } from "../../lib/roles-api";
@@ -12,9 +13,11 @@ import type { PaginationMeta, RoleListItem } from "../../lib/roles-api";
  * reach other pages — the note under the box says so.
  *
  * Responsive: a 3-column table at `md` and above; below `md` each role
- * renders as a card (wireframe §11). Edit/Delete buttons render only
- * when the account holds the matching permission — never disabled
- * (ADMIN_NAVIGATION §4).
+ * renders as a card (wireframe §11). The role name is a link to its
+ * matrix page `/roles/<id>` (AC-15) — the row itself is not clickable,
+ * so the Edit/Delete buttons stay separate targets. Edit/Delete buttons
+ * render only when the account holds the matching permission — never
+ * disabled (ADMIN_NAVIGATION §4).
  */
 
 const LIMIT_OPTIONS = [
@@ -154,8 +157,13 @@ export function RoleTable({
                     className="h-12 border-b border-neutral-200 last:border-b-0 hover:bg-neutral-50"
                   >
                     <td className="px-4 py-3">
-                      <p className="font-medium text-neutral-900">
-                        {role.name}
+                      <p className="font-medium">
+                        <Link
+                          href={`/roles/${role.id}`}
+                          className="text-primary-700 hover:underline"
+                        >
+                          {role.name}
+                        </Link>
                       </p>
                       {role.description ? (
                         <p className="text-caption text-neutral-500">
@@ -206,7 +214,14 @@ export function RoleTable({
                 data-testid={`role-card-${role.id}`}
                 className="rounded-md border border-neutral-200 bg-white p-4"
               >
-                <p className="font-medium text-neutral-900">{role.name}</p>
+                <p className="font-medium">
+                  <Link
+                    href={`/roles/${role.id}`}
+                    className="text-primary-700 hover:underline"
+                  >
+                    {role.name}
+                  </Link>
+                </p>
                 {role.description ? (
                   <p className="mt-1 text-body-sm text-neutral-500">
                     {role.description}

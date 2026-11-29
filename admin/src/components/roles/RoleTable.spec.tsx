@@ -94,6 +94,13 @@ describe("RoleTable", () => {
     expect(screen.queryByText("Thao tác")).not.toBeInTheDocument();
   });
 
+  it("links the role name to its matrix page (AC-15)", () => {
+    renderTable();
+    const table = screen.getByRole("table");
+    const link = within(table).getByRole("link", { name: "Quản lý kho" });
+    expect(link).toHaveAttribute("href", "/roles/r2");
+  });
+
   it("calls onEdit / onDelete for the clicked row", async () => {
     const user = userEvent.setup();
     const onEdit = vi.fn();
