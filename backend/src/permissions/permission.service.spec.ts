@@ -342,4 +342,16 @@ describe("PermissionService", () => {
       "roles.view",
     ]);
   });
+
+  it("getCatalogCodes DB failure -> 503 SERVICE_UNAVAILABLE, never a raw Prisma error", async () => {
+    prisma.permission.findMany.mockRejectedValue(
+      new Error("connection refused"),
+    );
+    const error = await service.getCatalogCodes().catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(RbacException);
+    expect(error as RbacException).toMatchObject({
+      status: 503,
+      response: { error: "SERVICE_UNAVAILABLE" },
+    });
+  });
 });
