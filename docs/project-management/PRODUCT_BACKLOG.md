@@ -16,12 +16,12 @@ Wireframe, Admin Dashboard, UI/UX Research).
 | M03 | 10 — BACKLOG 10/10 |
 | M04 | 9 — BACKLOG 9/9 |
 | M05 | 10 — BACKLOG 10/10 |
-| M06 | 9 — IN_PROGRESS 1/9, BACKLOG 8/9 |
+| M06 | 9 — DONE 1/9, BACKLOG 8/9 |
 | M07 | 10 — BACKLOG 9/10, BLOCKED 1/10 (M07-05) |
 | M08 | 9 — BACKLOG 9/9 |
 | M09 | 10 — BACKLOG 10/10 |
-| DONE | 19 (M00 7 + M01 7 + M02-01 + M02-02 + M02-03 + M02-05 + M02-06) |
-| IN_PROGRESS | 1 (M06-02) |
+| DONE | 20 (M00 7 + M01 7 + M02-01 + M02-02 + M02-03 + M02-05 + M02-06 + M06-02) |
+| IN_PROGRESS | 0 |
 | BACKLOG | 68 |
 | BLOCKED | 1 (M07-05) |
 
@@ -172,12 +172,12 @@ chưa chốt nhưng không chặn thiết kế).
 | M05-09 | Inventory (stock status; P1 quantity) | Hiển thị trạng thái kho P0 (IN_STOCK/OUT_OF_STOCK, FR-011); số lượng tồn là P1 (BR-012/AC-19) | High | M03-01 | BACKLOG |
 | M05-10 | Promotions (P1) | Khuyến mãi (FR-059, P1) | Medium | M05-03 | BACKLOG |
 
-## 8. M06 — Admin & Dynamic RBAC (tuần 10–13) — IN_PROGRESS 1/9, BACKLOG 8/9
+## 8. M06 — Admin & Dynamic RBAC (tuần 10–13) — DONE 1/9, BACKLOG 8/9
 
 | Task | Tên | Mục tiêu / Phạm vi | Priority | Phụ thuộc | Trạng thái |
 | --- | --- | --- | --- | --- | --- |
 | M06-01 | Admin users + bootstrap Super Admin | Bảng users (G-04); tạo tài khoản admin đầu tiên (bootstrap Super Admin — API chưa có endpoint tạo users, M01-05 đã ghi) | Critical | M02-01, M02-05; G-04 | BACKLOG |
-| M06-02 | Roles CRUD | CRUD vai trò (FR-082) | Critical | M02-06 | IN_PROGRESS — Pha 1 Backend ACCEPTED 28/11/2026 (Revision 02, commit 64272e7); Pha 2 UI chờ M03-01 |
+| M06-02 | Roles CRUD | CRUD vai trò (FR-082) | Critical | M02-06 | DONE — Stage 2 Pha 2 Revision 02 ACCEPTED 29/11/2026 (commit 0d3bee9; Pha 1 Backend ACCEPTED 28/11/2026, commit 64272e7); release gate M06-08 CLOSED |
 | M06-03 | Permissions + role_permissions matrix | Ma trận role × module × action, checkbox + Select All/None theo module (FR-080) | Critical | M02-06 | BACKLOG |
 | M06-04 | user_roles + user_permissions exceptions | Gán vai trò; ngoại lệ user_permissions (FR-083) | High | M06-02, M06-03 | BACKLOG |
 | M06-05 | RBAC middleware (backend enforcement) | Backend kiểm tra mọi request (FR-086 — frontend chỉ ẩn nút); hiệu lực sau khi invalidate cache (FR-081) | Critical | M02-06, M06-03 | BACKLOG |
