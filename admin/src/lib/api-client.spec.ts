@@ -146,4 +146,27 @@ describe("createApiClient", () => {
     await expect(client.delete("/products/1")).resolves.toBeUndefined();
     expect(fetchMock.mock.calls[0][0]).toBe("http://localhost:3002/products/1");
   });
+
+  it("requestDetailed returns the body and the response headers (ETag)", async () => {
+    fetchMock.mockResolvedValue(
+      new Response(
+        JSON.stringify({ data: { roleId: "r1", permissions: [] } }),
+        {
+          status: 200,
+          headers: {
+            "Content-Type": "application/json",
+            ETag: '"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"',
+          },
+        },
+      ),
+    );
+    const client = createApiClient({ baseUrl: "http://localhost:3002" });
+    const res = await client.requestDetailed<{ data: unknown }>(
+      "/api/v1/roles/r1/permissions",
+    );
+    expect(res.data).toEqual({ data: { roleId: "r1", permissions: [] } });
+    expect(res.headers.get("ETag")).toBe(
+      '"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"',
+    );
+  });
 });

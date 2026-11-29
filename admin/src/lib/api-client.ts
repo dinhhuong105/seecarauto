@@ -44,8 +44,21 @@ export interface ApiClientOptions {
   tokenProvider?: TokenProvider;
 }
 
+/** Response body together with the response headers (e.g. `ETag`). */
+export interface ApiResponse<T> {
+  data: T;
+  headers: Headers;
+}
+
 export interface ApiClient {
   request<T>(path: string, init?: RequestInit): Promise<T>;
+  /**
+   * Same as `request`, but also returns the response headers.
+   * Added for M06-02 Pha 2 (AC-15): the roles permission matrix needs the
+   * `ETag` header of GET/PUT matrix responses for `If-Match`. Additive
+   * only — `request` keeps its exact behavior (it delegates here).
+   */
+  requestDetailed<T>(path: string, init?: RequestInit): Promise<ApiResponse<T>>;
   get<T>(path: string): Promise<T>;
   post<T>(path: string, body?: unknown): Promise<T>;
   patch<T>(path: string, body?: unknown): Promise<T>;
@@ -103,7 +116,10 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
   const baseUrl = (options.baseUrl ?? DEFAULT_BASE_URL).replace(/\/$/, "");
   const getToken = options.tokenProvider?.getToken ?? (() => null);
 
-  async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  async function requestDetailed<T>(
+    path: string,
+    init: RequestInit = {},
+  ): Promise<ApiResponse<T>> {
     const token = getToken();
     const headers = new Headers(init.headers);
     headers.set("Content-Type", "application/json");
@@ -124,11 +140,16 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     if (!response.ok) {
       throw toApiError(response.status, body);
     }
-    return body as T;
+    return { data: body as T, headers: response.headers };
+  }
+
+  async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+    return (await requestDetailed<T>(path, init)).data;
   }
 
   return {
     request,
+    requestDetailed,
     get<T>(path: string): Promise<T> {
       return request<T>(path, { method: "GET" });
     },
