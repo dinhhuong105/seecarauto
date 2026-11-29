@@ -1,11 +1,14 @@
-// Guard-coverage metadata scan (M06-05 Step 1, AC-05 — FIX-01/FIX-02).
+// Guard-coverage metadata scan (M06-05 Step 1, AC-05 — FIX-01/FIX-02,
+// Rev 02: FIX-04 public allowlist + FIX-05 controller discovery).
 //
 // Unit spec, no HTTP/DB/Redis. It enumerates every route handler of the
 // five production controllers, mirrors exactly how PermissionsGuard reads
 // metadata (Reflector.getAllAndOverride on [handler, class], guards merged
 // class + handler), and classifies each handler into exactly one approved
 // group against docs/api/openapi.yaml (parsed at runtime, never hard-coded):
-//   (a) approved public — no guards, no @RequirePermission
+//   (a) approved public — in the §3.1 allowlist AND x-required-permission
+//       null in OpenAPI; no guards, no @RequirePermission (FIX-04: null
+//       in OpenAPI is necessary but NOT sufficient)
 //   (b) specific permission — exactly {JwtAuthGuard, PermissionsGuard}
 //       + @RequirePermission equal to the OpenAPI code
 //   (c) JWT-only `*` (GET /me, POST /logout) — exactly {JwtAuthGuard},
@@ -14,10 +17,12 @@
 //   (e) handler not declared in OpenAPI and not a system route — FAIL
 // System routes GET /api/v1 and GET /api/v1/health are the only
 // allowlisted exceptions (brief §3/F-10). Anything unclassified FAILs.
-// A glob completeness check + a 17-handler tripwire catch controllers or
-// handlers added without updating this scan on purpose.
+// A glob completeness check + a @Controller discovery scan (FIX-05) +
+// a 17-handler tripwire catch controllers or handlers added without
+// updating this scan on purpose.
 
 import * as fs from "node:fs";
+import * as os from "node:os";
 import * as path from "node:path";
 import * as yaml from "js-yaml";
 import { Controller, Get, RequestMethod, UseGuards } from "@nestjs/common";
@@ -118,6 +123,54 @@ interface Classification {
 // System routes allowed to stand outside OpenAPI (brief §3/F-10):
 // the API root greeting and the Docker/LB health check.
 const SYSTEM_ALLOWLIST = new Set(["GET /api/v1", "GET /api/v1/health"]);
+
+// Approved public operations (brief §3.1, 35 entries, keys are
+// "METHOD <OpenAPI-relative path>"). OpenAPI x-required-permission: null
+// is necessary but NOT sufficient (FIX-04): a public handler must ALSO
+// be in this list, or the scan FAILs. A new public endpoint added to
+// OpenAPI with null but not reviewed into this list stays FAIL.
+const APPROVED_PUBLIC_ALLOWLIST = new Set([
+  // Storefront GET (26)
+  "GET /products",
+  "GET /products/{productId}",
+  "GET /products/{productId}/fitments",
+  "GET /products/{productId}/related",
+  "GET /categories",
+  "GET /categories/{slug}",
+  "GET /categories/{slug}/products",
+  "GET /brands",
+  "GET /brands/{slug}",
+  "GET /brands/{slug}/products",
+  "GET /vehicles/makes",
+  "GET /vehicles/makes/{slug}",
+  "GET /vehicles/makes/{slug}/models",
+  "GET /vehicles/models/{slug}",
+  "GET /vehicles/models/{slug}/generations",
+  "GET /vehicles/generations/{generationId}/variants",
+  "GET /vehicles/{makeSlug}/{modelSlug}",
+  "GET /articles",
+  "GET /articles/{slug}",
+  "GET /fitments",
+  "GET /fitment/check",
+  "GET /vehicle-applications/{applicationId}/products",
+  "GET /search",
+  "GET /search/suggest",
+  "GET /identifiers/lookup",
+  "GET /orders/lookup",
+  // Cart + orders (6)
+  "GET /cart",
+  "POST /cart/items",
+  "PATCH /cart/items/{itemId}",
+  "DELETE /cart/items/{itemId}",
+  "DELETE /cart",
+  "POST /orders",
+  // Contact (1)
+  "POST /contact",
+  // Auth public (2)
+  "POST /auth/admin/login",
+  "POST /auth/admin/refresh",
+]);
+const EXPECTED_PUBLIC_ALLOWLIST_SIZE = 35;
 
 // Expected handler count (brief §2.2, counted from code):
 // App 2 + Auth 4 + Roles 6 + Catalog 1 + Users 4.
@@ -262,7 +315,9 @@ export function classifyHandler(
   }
   const required = operation["x-required-permission"];
   if (required === null) {
-    // (a) Approved public endpoint.
+    // (a) Approved public endpoint. Null in OpenAPI is necessary but
+    // NOT sufficient (FIX-04): the method + path must also be in the
+    // approved public allowlist (brief §3.1).
     if (handler.guards.length > 0) {
       return {
         group: "a-public",
@@ -277,7 +332,19 @@ export function classifyHandler(
         reason: `public handler ${key} must not carry @RequirePermission`,
       };
     }
-    return { group: "a-public", ok: true, reason: "public, no guards" };
+    const allowlistKey = `${handler.httpMethod.toUpperCase()} ${openApiPath}`;
+    if (!APPROVED_PUBLIC_ALLOWLIST.has(allowlistKey)) {
+      return {
+        group: "a-public",
+        ok: false,
+        reason: `public handler ${key} is not in the approved public allowlist (brief §3.1)`,
+      };
+    }
+    return {
+      group: "a-public",
+      ok: true,
+      reason: "public, in approved allowlist §3.1",
+    };
   }
   if (required === "*") {
     // (c) JWT-only endpoint (GET /me, POST /logout).
@@ -342,7 +409,7 @@ export function classifyHandler(
   };
 }
 
-function findControllerFiles(srcDir: string): string[] {
+function walkTsFiles(srcDir: string): string[] {
   const found: string[] = [];
   const walk = (dir: string): void => {
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -351,7 +418,7 @@ function findControllerFiles(srcDir: string): string[] {
         walk(full);
       } else if (
         entry.isFile() &&
-        entry.name.endsWith(".controller.ts") &&
+        entry.name.endsWith(".ts") &&
         !entry.name.endsWith(".spec.ts")
       ) {
         found.push(full);
@@ -360,6 +427,45 @@ function findControllerFiles(srcDir: string): string[] {
   };
   walk(srcDir);
   return found.sort();
+}
+
+function findControllerFiles(srcDir: string): string[] {
+  return walkTsFiles(srcDir).filter((file) => file.endsWith(".controller.ts"));
+}
+
+// FIX-05: discover EVERY class decorated with @Controller in any
+// production .ts file under srcDir — not just *.controller.ts files.
+// A @Controller class in a differently-named file, or a second
+// @Controller class in an existing file, is found here. Spec files
+// (*.spec.ts) are test code, not production, and are excluded — the
+// fake controllers defined in this spec file itself must not be counted.
+// The regex matches `@Controller(...)` followed (within a short window,
+// allowing for further decorators) by the class declaration; it is
+// verified against the real controllers by the test below.
+export function findControllerClasses(srcDir: string): string[] {
+  const classes = new Set<string>();
+  for (const file of walkTsFiles(srcDir)) {
+    const text = fs.readFileSync(file, "utf8");
+    const decoratorRe =
+      /@Controller\([^)]*\)[\s\S]{0,300}?\bclass\s+([A-Za-z_$][\w$]*)/g;
+    let match: RegExpExecArray | null;
+    while ((match = decoratorRe.exec(text)) !== null) {
+      classes.add(match[1]);
+    }
+  }
+  return [...classes].sort();
+}
+
+// FIX-05: production @Controller classes that are NOT in the scanned
+// list — empty when discovery is complete.
+export function findUnscannedControllers(
+  srcDir: string,
+  scanned: readonly { name: string }[],
+): string[] {
+  const scannedNames = new Set(scanned.map((controller) => controller.name));
+  return findControllerClasses(srcDir).filter(
+    (name) => !scannedNames.has(name),
+  );
 }
 
 function expectedClassName(file: string): string {
@@ -389,6 +495,17 @@ class FakePermissionWithoutJwtController {
   @UseGuards(PermissionsGuard)
   @RequirePermission("roles.view")
   listRoles(): string {
+    return "fake";
+  }
+}
+
+// Fake public controller for the FIX-04 negative meta-test: an
+// operation that exists in OpenAPI with x-required-permission: null
+// but is NOT in the approved public allowlist (brief §3.1).
+@Controller("admin-export")
+class FakePublicNotAllowlistedController {
+  @Get()
+  listExport(): string {
     return "fake";
   }
 }
@@ -445,6 +562,74 @@ describe("guard coverage (M06-05, AC-05)", () => {
       }
     }
     expect(missing).toEqual([]);
+  });
+
+  it("approved public allowlist has exactly 35 entries (brief §3.1, FIX-04)", () => {
+    expect(APPROVED_PUBLIC_ALLOWLIST.size).toBe(EXPECTED_PUBLIC_ALLOWLIST_SIZE);
+  });
+
+  it("every allowlist entry is declared public (null) in OpenAPI (FIX-04)", () => {
+    const missing: string[] = [];
+    for (const entry of APPROVED_PUBLIC_ALLOWLIST) {
+      const [method, ...rest] = entry.split(" ");
+      const allowlistPath = rest.join(" ");
+      const operation =
+        openApi.paths[allowlistPath]?.[method.toLowerCase() as HttpMethod];
+      if (
+        operation === undefined ||
+        operation["x-required-permission"] !== null
+      ) {
+        missing.push(entry);
+      }
+    }
+    expect(missing).toEqual([]);
+  });
+
+  it("discovers exactly the 5 production @Controller classes (FIX-05)", () => {
+    const srcDir = path.resolve(__dirname, "..");
+    expect(findControllerClasses(srcDir)).toEqual([
+      "AppController",
+      "AuthController",
+      "PermissionsCatalogController",
+      "RolesController",
+      "UsersController",
+    ]);
+    expect(findUnscannedControllers(srcDir, SCANNED_CONTROLLERS)).toEqual([]);
+  });
+
+  it("negative control: @Controller class outside the scanned list is flagged (FIX-05)", () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "m0605-r02-"));
+    try {
+      // A controller in a file NOT named *.controller.ts — the old
+      // filename glob would miss it entirely.
+      fs.writeFileSync(
+        path.join(tmpDir, "hidden-routes.ts"),
+        `@Controller("hidden")\nexport class HiddenController {}\n`,
+      );
+      expect(findControllerFiles(tmpDir)).toEqual([]);
+      expect(findUnscannedControllers(tmpDir, SCANNED_CONTROLLERS)).toEqual([
+        "HiddenController",
+      ]);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it("negative control: public handler not in the approved allowlist is group (a) FAIL (FIX-04)", () => {
+    const scanned = scanController(
+      FakePublicNotAllowlistedController as unknown as ControllerClass,
+    );
+    expect(scanned).toHaveLength(1);
+    const docWithRoguePublic: OpenApiDoc = {
+      ...openApi,
+      paths: {
+        ...openApi.paths,
+        "/admin-export": { get: { "x-required-permission": null } },
+      },
+    };
+    const result = classifyHandler(scanned[0], docWithRoguePublic);
+    expect(result.group).toBe("a-public");
+    expect(result.ok).toBe(false);
   });
 
   it("negative control: PermissionsGuard without @RequirePermission is group (d) FAIL", () => {
