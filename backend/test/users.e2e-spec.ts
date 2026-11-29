@@ -992,9 +992,7 @@ describe("Users role assignment & permission exceptions (e2e)", () => {
       const { token } = await fullAdmin();
       const target = await createUser(freshUsername());
       const realFindUnique = prisma.user.findUnique.bind(prisma.user);
-      type FindUniqueArgs = Parameters<
-        PrismaService["user"]["findUnique"]
-      >[0];
+      type FindUniqueArgs = Parameters<PrismaService["user"]["findUnique"]>[0];
       jest
         .spyOn(prisma.user, "findUnique")
         .mockImplementation((args: FindUniqueArgs) => {
