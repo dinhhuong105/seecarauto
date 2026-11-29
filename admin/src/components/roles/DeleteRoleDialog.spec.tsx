@@ -42,7 +42,9 @@ describe("DeleteRoleDialog", () => {
       screen.getByRole("button", { name: "Xóa vai trò" }),
     ).toBeInTheDocument();
     expect(
-      screen.getByText("Vai trò này chưa được gán cho tài khoản nào."),
+      screen.getByText(
+        "Theo dữ liệu danh sách vừa tải: 0 tài khoản đang dùng vai trò này. Máy chủ sẽ kiểm tra lại khi thực hiện xóa.",
+      ),
     ).toBeInTheDocument();
   });
 
@@ -50,9 +52,38 @@ describe("DeleteRoleDialog", () => {
     renderDialog({ role: ASSIGNED });
     expect(
       screen.getByText(
-        "Vai trò này đang được gán cho 3 tài khoản. Vui lòng chuyển các tài khoản sang vai trò khác trước khi xóa.",
+        "Theo dữ liệu danh sách vừa tải: 3 tài khoản đang dùng vai trò này. Vui lòng chuyển các tài khoản sang vai trò khác trước khi xóa. Máy chủ sẽ kiểm tra lại khi thực hiện xóa.",
       ),
     ).toBeInTheDocument();
+  });
+
+  it("never presents the loaded-list count as certain at delete time (P-08)", () => {
+    const { rerender, props } = (() => {
+      const rendered = renderDialog();
+      return { ...rendered, props: rendered.props };
+    })();
+    expect(
+      screen.getByText("Theo dữ liệu danh sách vừa tải", { exact: false }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("Máy chủ sẽ kiểm tra lại khi thực hiện xóa.", {
+        exact: false,
+      }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText("Vai trò này chưa được gán cho tài khoản nào."),
+    ).not.toBeInTheDocument();
+    rerender(
+      <DeleteRoleDialog {...props} role={ASSIGNED} onConfirm={vi.fn()} />,
+    );
+    expect(
+      screen.getByText("Theo dữ liệu danh sách vừa tải", { exact: false }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText(
+        "Vai trò này đang được gán cho 3 tài khoản. Vui lòng chuyển các tài khoản sang vai trò khác trước khi xóa.",
+      ),
+    ).not.toBeInTheDocument();
   });
 
   it("confirms the delete and closes on success", async () => {

@@ -15,6 +15,12 @@ import type { RoleListItem } from "../../lib/roles-api";
  * (e.g. the role was assigned after the list loaded), the message with
  * the exact count and the guidance to move accounts first stays in the
  * dialog instead of a generic toast.
+ *
+ * P-08 (Revision 02): the up-front count is a snapshot from the loaded
+ * list, never a certainty at delete time — the wording says so
+ * ("Theo dữ liệu danh sách vừa tải" + "Máy chủ sẽ kiểm tra lại khi
+ * thực hiện xóa"). The 409 message from the server stays the final
+ * authority.
  */
 
 export interface DeleteRoleDialogProps {
@@ -95,12 +101,14 @@ export function DeleteRoleDialog({
               role="alert"
               className="rounded-sm border border-error-600/30 bg-error-600/5 px-3 py-2 text-body-sm text-error-600"
             >
-              Vai trò này đang được gán cho {role.userCount} tài khoản. Vui lòng
-              chuyển các tài khoản sang vai trò khác trước khi xóa.
+              Theo dữ liệu danh sách vừa tải: {role.userCount} tài khoản đang
+              dùng vai trò này. Vui lòng chuyển các tài khoản sang vai trò khác
+              trước khi xóa. Máy chủ sẽ kiểm tra lại khi thực hiện xóa.
             </p>
           ) : (
             <p className="text-body-sm text-neutral-500">
-              Vai trò này chưa được gán cho tài khoản nào.
+              Theo dữ liệu danh sách vừa tải: 0 tài khoản đang dùng vai trò này.
+              Máy chủ sẽ kiểm tra lại khi thực hiện xóa.
             </p>
           )}
           {error ? (
