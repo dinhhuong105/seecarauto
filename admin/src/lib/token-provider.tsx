@@ -9,9 +9,19 @@ import {
   type ReactNode,
 } from "react";
 
+/**
+ * Vai trò của tài khoản admin — đúng hình dạng response `GET /api/v1/auth/admin/me`
+ * (M06-02 Pha 2, P-02): `/me` trả `roles: [{ id, name }]`, không phải `string[]`.
+ * Provider lưu nguyên hình dạng này; AdminShell hiển thị `roles[0].name`.
+ */
+export interface AdminRoleRef {
+  id: string;
+  name: string;
+}
+
 export interface AdminAccount {
   username: string;
-  roles?: string[];
+  roles?: AdminRoleRef[];
 }
 
 export interface AdminAuthState {

@@ -420,7 +420,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
                   {account.username}
                   {account.roles?.[0] ? (
                     <span className="block text-caption text-neutral-500">
-                      {account.roles[0]}
+                      {account.roles[0].name}
                     </span>
                   ) : null}
                 </span>

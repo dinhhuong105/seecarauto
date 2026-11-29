@@ -1,7 +1,7 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { AdminAuthProvider } from "../lib/token-provider";
+import { AdminAuthProvider, type AdminAccount } from "../lib/token-provider";
 import { AdminShell } from "../components/AdminShell";
 
 const { mockPush } = vi.hoisted(() => ({ mockPush: vi.fn() }));
@@ -44,7 +44,7 @@ const ALL_PERMISSIONS = [
 
 function renderShell(
   permissions: string[],
-  account: { username: string; roles?: string[] } | null = null,
+  account: AdminAccount | null = null,
 ) {
   return render(
     <AdminAuthProvider
@@ -174,7 +174,10 @@ describe("AdminShell", () => {
     fetchMock.mockResolvedValue(
       new Response(JSON.stringify({ ok: true }), { status: 200 }),
     );
-    renderShell(["products.view"], { username: "admin", roles: ["Admin"] });
+    renderShell(["products.view"], {
+      username: "admin",
+      roles: [{ id: "00000000-0000-0000-0000-000000000001", name: "Admin" }],
+    });
     expect(screen.getByText("admin")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: /admin/ }));
     await user.click(screen.getByRole("menuitem", { name: "Đăng xuất" }));
@@ -191,6 +194,18 @@ describe("AdminShell", () => {
       expect(mockPush).toHaveBeenCalledWith("/login");
     });
     expect(screen.queryByText("admin")).not.toBeInTheDocument();
+  });
+
+  it("renders the role name from a /me-shaped account (roles as {id,name} objects) without crashing (P-02)", () => {
+    renderShell(["products.view"], {
+      username: "admin",
+      roles: [
+        { id: "00000000-0000-0000-0000-000000000001", name: "Quản trị viên" },
+      ],
+    });
+    // Trước P-02, roles[0] là object và React crash khi render trực tiếp.
+    expect(screen.getByText("admin")).toBeInTheDocument();
+    expect(screen.getByText("Quản trị viên")).toBeInTheDocument();
   });
 
   it("renders the page content inside the main area", () => {
