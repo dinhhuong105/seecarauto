@@ -4868,8 +4868,22 @@ paths:
                     properties:
                       userId: { type: string, format: uuid }
                       roleId: { type: string, format: uuid }
+        '200':
+          description: Vai trò đã được gán trước đó (idempotent, không audit lần 2)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [userId, roleId]
+                    properties:
+                      userId: { type: string, format: uuid }
+                      roleId: { type: string, format: uuid }
         '400':
-          description: Vai trò không tồn tại
+          description: Input không hợp lệ
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
@@ -4884,7 +4898,25 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
         '404':
-          description: Tài khoản không tồn tại
+          description: Tài khoản hoặc vai trò không tồn tại
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '429':
+          description: Vượt rate limit admin (kèm header Retry-After)
+          headers:
+            Retry-After:
+              description: Số giây nên chờ trước khi thử lại
+              schema: { type: string, example: "60" }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '503':
+          description: Không xác minh được quyền / lỗi tạm thời (kèm header Retry-After)
+          headers:
+            Retry-After:
+              description: Số giây nên chờ trước khi thử lại (mặc định 5)
+              schema: { type: string, example: "5" }
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
@@ -4919,6 +4951,24 @@ paths:
               schema: { $ref: '#/components/schemas/Error' }
         '404':
           description: Tài khoản hoặc vai trò không tồn tại
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '429':
+          description: Vượt rate limit admin (kèm header Retry-After)
+          headers:
+            Retry-After:
+              description: Số giây nên chờ trước khi thử lại
+              schema: { type: string, example: "60" }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '503':
+          description: Không xác minh được quyền / lỗi tạm thời (kèm header Retry-After)
+          headers:
+            Retry-After:
+              description: Số giây nên chờ trước khi thử lại (mặc định 5)
+              schema: { type: string, example: "5" }
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
@@ -4966,6 +5016,24 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
+        '429':
+          description: Vượt rate limit admin (kèm header Retry-After)
+          headers:
+            Retry-After:
+              description: Số giây nên chờ trước khi thử lại
+              schema: { type: string, example: "60" }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '503':
+          description: Không xác minh được quyền / lỗi tạm thời (kèm header Retry-After)
+          headers:
+            Retry-After:
+              description: Số giây nên chờ trước khi thử lại (mặc định 5)
+              schema: { type: string, example: "5" }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
     put:
       operationId: updateUserPermissionOverrides
       tags: [RBAC]
@@ -4989,7 +5057,7 @@ paths:
                   type: array
                   items:
                     type: object
-                    required: [module, action]
+                    required: [module, action, granted]
                     properties:
                       module: { type: string }
                       action: { type: string }
@@ -5028,6 +5096,24 @@ paths:
               schema: { $ref: '#/components/schemas/Error' }
         '404':
           description: Tài khoản không tồn tại
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '429':
+          description: Vượt rate limit admin (kèm header Retry-After)
+          headers:
+            Retry-After:
+              description: Số giây nên chờ trước khi thử lại
+              schema: { type: string, example: "60" }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '503':
+          description: Không xác minh được quyền / lỗi tạm thời (kèm header Retry-After)
+          headers:
+            Retry-After:
+              description: Số giây nên chờ trước khi thử lại (mặc định 5)
+              schema: { type: string, example: "5" }
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
