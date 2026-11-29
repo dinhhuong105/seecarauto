@@ -11,7 +11,7 @@
 
 ### 2.1 Cấu trúc
 
-Sidebar cố định bên trái trên desktop; 7 nhóm, 14 mục. Mỗi mục ghi rõ permission code hiển thị:
+Sidebar cố định bên trái trên desktop; 7 nhóm, 14 mục hiển thị theo quyền (bảng dưới có thêm 1 mục đề xuất Cài đặt, chưa triển khai). Mỗi mục ghi rõ permission code hiển thị:
 
 | Nhóm | Mục | URL | Permission hiển thị | Ghi chú |
 | --- | --- | --- | --- | --- |
@@ -26,6 +26,7 @@ Sidebar cố định bên trái trên desktop; 7 nhóm, 14 mục. Mỗi mục gh
 | Nội dung | Bài viết | `/articles` | `articles.view` | Badge: số bài nháp |
 | Nội dung | Redirects | `/redirects` | `redirects.view` | |
 | Hệ thống | Vai trò & Quyền | `/roles` | `roles.view` | |
+| Hệ thống | Danh mục quyền | `/permissions` | `roles.view` | Chỉ xem catalog quyền, không chỉnh sửa (M06-03) |
 | Hệ thống | Tài khoản admin | `/users` | `users.view` | |
 | Hệ thống | Audit log | `/audit-logs` | `audit.view` | |
 | Hệ thống | Cài đặt | `/settings` | (đề xuất — M02 chốt permission) | Đề xuất M01-05, không có FR/endpoint |
@@ -98,3 +99,4 @@ Sidebar cố định bên trái trên desktop; 7 nhóm, 14 mục. Mỗi mục gh
 | Phiên bản | Ngày | Nội dung |
 | --- | --- | --- |
 | v0.1 (bản đầu) | 26/11/2026 | Bản đầu M01-05: sidebar 7 nhóm/14 mục, header, breadcrumb, quy tắc theo quyền. Trạng thái IN_REVIEW, chờ ChatGPT review. |
+| v0.2 | 29/11/2026 | Thêm mục Danh mục quyền (`/permissions`, `roles.view`) trong nhóm Hệ thống, sau Vai trò & Quyền — M06-03 Pha 2 Bước 3. Sidebar: 14 mục hiển thị theo quyền. |

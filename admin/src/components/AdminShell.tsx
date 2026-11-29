@@ -155,6 +155,12 @@ const NAV_GROUPS: NavGroup[] = [
         icon: ICONS.roles,
       },
       {
+        label: "Danh mục quyền",
+        href: "/permissions",
+        permission: "roles.view",
+        icon: ICONS.roles,
+      },
+      {
         label: "Tài khoản admin",
         href: "/users",
         permission: "users.view",

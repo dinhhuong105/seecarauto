@@ -85,7 +85,7 @@ describe("AdminShell", () => {
     ).toBeInTheDocument();
   });
 
-  it("renders all 13 permission-gated items for a full-permission account", () => {
+  it("renders all 14 permission-gated items for a full-permission account", () => {
     renderShell(ALL_PERMISSIONS);
     for (const label of [
       "Dashboard",
@@ -99,6 +99,7 @@ describe("AdminShell", () => {
       "Bài viết",
       "Redirects",
       "Vai trò & Quyền",
+      "Danh mục quyền",
       "Tài khoản admin",
       "Audit log",
     ]) {
@@ -107,6 +108,23 @@ describe("AdminShell", () => {
     // /settings has no permission code (ADMIN_NAVIGATION) — never rendered.
     expect(
       screen.queryByRole("link", { name: "Cài đặt" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("renders the Danh mục quyền menu when the account has roles.view", () => {
+    renderShell(["roles.view"]);
+    expect(
+      screen.getByRole("link", { name: "Danh mục quyền" }),
+    ).toHaveAttribute("href", "/permissions");
+    expect(
+      screen.getByRole("link", { name: "Vai trò & Quyền" }),
+    ).toBeInTheDocument();
+  });
+
+  it("hides the Danh mục quyền menu when the account lacks roles.view", () => {
+    renderShell(["products.view"]);
+    expect(
+      screen.queryByRole("link", { name: "Danh mục quyền" }),
     ).not.toBeInTheDocument();
   });
 
