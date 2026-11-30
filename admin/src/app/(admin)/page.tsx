@@ -1,11 +1,23 @@
-import { UiDemo } from "@/components/UiDemo";
+"use client";
+
+import { UiDemo } from "../../components/UiDemo";
 import { CONTACT_PHONE, SITE_NAME } from "@seecarauto/shared";
+import { useAdminAuth } from "../../lib/token-provider";
 
 /**
  * M00 placeholder admin dashboard. Real modules (products, orders,
  * fitment, dynamic RBAC) arrive in M05–M06.
+ *
+ * M06-05 Step 2B (D-4): gated by login + `dashboard.view` — mirrors the
+ * `/permissions` page states (no token → login card; no `dashboard.view` →
+ * forbidden card; no API call, no redirect). The placeholder content
+ * below is unchanged. The backend `PermissionsGuard` stays the final
+ * enforcement layer.
  */
 export default function AdminHome() {
+  const { token, hasPermission } = useAdminAuth();
+  const canView = hasPermission("dashboard.view");
+
   const modules = [
     { name: "Sản phẩm", status: "Chưa có — M03" },
     { name: "Đơn hàng", status: "Chưa có — M05" },
@@ -13,6 +25,32 @@ export default function AdminHome() {
     { name: "Phân quyền động RBAC", status: "Chưa có — M06" },
     { name: "CMS + AI SEO", status: "Chưa có — M07" },
   ];
+
+  if (!token) {
+    return (
+      <div className="rounded-md border border-neutral-200 bg-white p-6">
+        <h1 className="text-lg font-semibold text-neutral-900">
+          Trang quản trị
+        </h1>
+        <p className="mt-2 text-body text-neutral-500">
+          Vui lòng đăng nhập để xem trang quản trị.
+        </p>
+      </div>
+    );
+  }
+
+  if (!canView) {
+    return (
+      <div className="rounded-md border border-neutral-200 bg-white p-6">
+        <h1 className="text-lg font-semibold text-neutral-900">
+          Trang quản trị
+        </h1>
+        <p className="mt-2 text-body text-neutral-500">
+          Tài khoản của bạn không có quyền xem trang quản trị.
+        </p>
+      </div>
+    );
+  }
 
   return (
     <main className="mx-auto min-h-screen max-w-5xl px-4 py-12">
