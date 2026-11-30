@@ -128,7 +128,7 @@ chưa chốt nhưng không chặn thiết kế).
 | M02-07 | CI/CD | GitHub Actions: typecheck/lint/test/build trên mỗi push; nối tiếp CI đã có từ M00 | High | M00-06; D-05 | BACKLOG |
 | M02-08 | Môi trường Dev → Staging → Production + backup | Môi trường 3 tầng; backup tự động + quy trình restore (NFR-015) | High | M02-07; D-05 | BACKLOG |
 
-## 5. M03 — Product Catalog & Search (tuần 5–8) — BACKLOG 10/10
+## 5. M03 — Product Catalog & Search (tuần 5–8) — DONE 1/10, BACKLOG 9/10
 
 | Task | Tên | Mục tiêu / Phạm vi | Priority | Phụ thuộc | Trạng thái |
 | --- | --- | --- | --- | --- | --- |
