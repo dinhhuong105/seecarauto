@@ -14,16 +14,21 @@ import { RolesModule } from "./roles/roles.module";
 import { SearchModule } from "./search/search.module";
 import { UsersModule } from "./users/users.module";
 import { validateMeilisearchEnv } from "./search/meilisearch.config";
+import { validateSwaggerEnv } from "./swagger";
 
 @Module({
   imports: [
     // Loads .env (local) — real secrets never enter git; see .env.example.
     // validateRedisEnv + validateMeilisearchEnv + validateAuthEnv fail fast
     // on malformed variables (M02-02, M02-03, M02-05 AC-13).
+    // M06-05 Step 2A (D-2): validateSwaggerEnv fails fast on an invalid
+    // SWAGGER_ENABLED value; unset / empty / "false" disables Swagger.
     ConfigModule.forRoot({
       isGlobal: true,
       validate: (config) =>
-        validateAuthEnv(validateMeilisearchEnv(validateRedisEnv(config))),
+        validateAuthEnv(
+          validateMeilisearchEnv(validateRedisEnv(validateSwaggerEnv(config))),
+        ),
     }),
     PrismaModule,
     RedisModule,

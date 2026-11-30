@@ -67,6 +67,7 @@ Tài liệu này đặc tả toàn bộ API REST của website SeeCar Auto (back
 - **Kiến trúc:** Modular Monolith, API-first (ADR-002). Frontend và admin là 2 client khác nhau của cùng một backend; không có endpoint riêng cho từng client ngoài phân quyền (INT-001, INT-002).
 - **Phong cách:** RESTful JSON, thiết kế theo **resource, không theo từng màn hình** — một màn hình frontend có thể gọi nhiều endpoint; không tạo endpoint aggregate theo màn hình, trừ 2 ngoại lệ có lý do ghi rõ: `GET /admin/dashboard/summary` (tổng quan admin, xem mục 11.5) và `GET /search/suggest` (gợi ý khi gõ, xem mục 10.6).
 - **Backend:** NestJS + TypeScript, port 3002 (ADR-003). Swagger/OpenAPI tại `/api/docs` (INT-003) — phục vụ từ `docs/api/openapi.yaml` ở M02.
+- **Swagger `/api/docs` (M06-05 Step 2A, D-2):** chỉ phục vụ khi `SWAGGER_ENABLED=true`; mặc định (không khai báo / `false`) tắt, giá trị sai → app fail-fast lúc khởi động. Khi bật, docs vẫn public (không auth) — kiểm soát duy nhất là biến môi trường. Xem `.env.example`.
 - **Dữ liệu:** PostgreSQL + Prisma (M02); cache Redis theo ADR-006 (TTL xem SRS NFR-005); tìm kiếm Meilisearch đồng bộ qua BullMQ (INT-004); ảnh qua S3/R2, URL tuyệt đối (INT-005, D-06).
 - **Đồng bộ tìm kiếm:** khi sản phẩm/danh mục/thương hiệu thay đổi qua API admin, backend đồng bộ sang Meilisearch qua BullMQ (INT-004); API tìm kiếm đọc từ Meilisearch, không truy vấn trực tiếp bảng sản phẩm cho full-text (xem mục 10.6).
 - **Idempotency và concurrency:** xem mục 15.

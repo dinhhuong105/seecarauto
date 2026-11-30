@@ -1,7 +1,7 @@
 import { NestFactory } from "@nestjs/core";
-import { DocumentBuilder, SwaggerModule } from "@nestjs/swagger";
 import { AppModule } from "./app.module";
 import { configureApp } from "./app-setup";
+import { parseSwaggerEnabled, setupSwagger } from "./swagger";
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
@@ -24,16 +24,13 @@ async function bootstrap() {
     exposedHeaders: ["ETag"],
   });
 
-  // Swagger / OpenAPI docs at /api/docs.
-  const swaggerConfig = new DocumentBuilder()
-    .setTitle("SEECARAUTO API")
-    .setDescription(
-      "SeeCar Auto — Automotive Parts E-commerce Platform API (REST, /api/v1).",
-    )
-    .setVersion("0.1.0")
-    .build();
-  const document = SwaggerModule.createDocument(app, swaggerConfig);
-  SwaggerModule.setup("api/docs", app, document);
+  // M06-05 Step 2A (D-2, decision C): Swagger / OpenAPI docs at /api/docs
+  // are served only when SWAGGER_ENABLED=true (default off — unset,
+  // empty or "false" disables them; an invalid value fails fast at
+  // startup via the ConfigModule validate hook).
+  if (parseSwaggerEnabled(process.env)) {
+    setupSwagger(app);
+  }
 
   const port = Number(process.env.PORT ?? 3002);
   await app.listen(port);
