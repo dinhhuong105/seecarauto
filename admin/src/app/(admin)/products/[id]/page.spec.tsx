@@ -94,13 +94,19 @@ const ALL_PERMISSIONS = [
   "products.delete",
 ];
 
-function renderPage(permissions: string[] = ALL_PERMISSIONS, token = "test-token") {
+function renderPage(
+  permissions: string[] = ALL_PERMISSIONS,
+  token = "test-token",
+) {
   return render(
     <AdminAuthProvider
       initialAuth={{
         token,
         permissions,
-        account: { username: "b3harness", roles: [{ id: "b3-harness-role", name: "B3 Harness Test" }] },
+        account: {
+          username: "b3harness",
+          roles: [{ id: "b3-harness-role", name: "B3 Harness Test" }],
+        },
       }}
     >
       <ToastProvider>
@@ -128,7 +134,10 @@ describe("EditProductPage", () => {
       if (init?.method === "PATCH") {
         const result: { status: number; body: unknown } = patchImpl
           ? patchImpl(JSON.parse((init.body as string) ?? "{}"))
-          : { status: 200, body: { data: { ...DETAIL, name: "Lọc dầu Toyota mới" } } };
+          : {
+              status: 200,
+              body: { data: { ...DETAIL, name: "Lọc dầu Toyota mới" } },
+            };
         return jsonResponse(result.status, result.body);
       }
       if (init?.method === "DELETE") {
@@ -150,7 +159,9 @@ describe("EditProductPage", () => {
     const user = userEvent.setup();
     const fetchMock = mockApi();
     renderPage();
-    expect(await screen.findByDisplayValue("Lọc dầu Toyota")).toBeInTheDocument();
+    expect(
+      await screen.findByDisplayValue("Lọc dầu Toyota"),
+    ).toBeInTheDocument();
     // Admin detail was requested; no public GET /products/<id> happened.
     const detailCalls = fetchMock.mock.calls.filter(
       (call) =>
@@ -160,7 +171,8 @@ describe("EditProductPage", () => {
     expect(detailCalls.length).toBeGreaterThan(0);
     expect(
       fetchMock.mock.calls.some(
-        (call) => call[0] === `http://localhost:3002/api/v1/products/${PRODUCT_ID}`,
+        (call) =>
+          call[0] === `http://localhost:3002/api/v1/products/${PRODUCT_ID}`,
       ),
     ).toBe(false);
 
@@ -176,7 +188,9 @@ describe("EditProductPage", () => {
     const patchCall = fetchMock.mock.calls.find(
       (call) => call[1]?.method === "PATCH",
     );
-    expect(JSON.parse((patchCall as [string, RequestInit])[1].body as string)).toEqual({
+    expect(
+      JSON.parse((patchCall as [string, RequestInit])[1].body as string),
+    ).toEqual({
       name: "Lọc dầu Toyota mới",
     });
     expect(await screen.findByText("Đã lưu sản phẩm")).toBeInTheDocument();
@@ -200,7 +214,9 @@ describe("EditProductPage", () => {
     const patchCall = fetchMock.mock.calls.find(
       (call) => call[1]?.method === "PATCH",
     );
-    expect(JSON.parse((patchCall as [string, RequestInit])[1].body as string)).toEqual({
+    expect(
+      JSON.parse((patchCall as [string, RequestInit])[1].body as string),
+    ).toEqual({
       categoryId: "c2",
     });
   });
@@ -209,7 +225,8 @@ describe("EditProductPage", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (url: string) => {
-        if (url.includes("limit=100")) return jsonResponse(200, OPTIONS_RESPONSE);
+        if (url.includes("limit=100"))
+          return jsonResponse(200, OPTIONS_RESPONSE);
         return jsonResponse(404, {
           statusCode: 404,
           message: "Không tìm thấy sản phẩm.",
@@ -263,9 +280,9 @@ describe("EditProductPage", () => {
     await user.click(
       within(dialog).getByRole("button", { name: "Xóa sản phẩm" }),
     );
-    expect(
-      await screen.findByRole("alert"),
-    ).toHaveTextContent("Sản phẩm đã có trong đơn hàng nên không thể xóa.");
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Sản phẩm đã có trong đơn hàng nên không thể xóa.",
+    );
     expect(screen.getByRole("dialog")).toBeInTheDocument();
     expect(mockPush).not.toHaveBeenCalled();
   });
@@ -276,5 +293,57 @@ describe("EditProductPage", () => {
     await screen.findByDisplayValue("Lọc dầu Toyota");
     expect(screen.getByLabelText("Tên sản phẩm")).toBeDisabled();
     expect(screen.getByText(/chỉ có quyền xem/)).toBeInTheDocument();
+  });
+
+  it("options 403 still allows editing with the product's own category/brand", async () => {
+    const user = userEvent.setup();
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.includes("limit=100")) {
+        return jsonResponse(403, {
+          statusCode: 403,
+          message: "Không có quyền products.view.",
+          error: "FORBIDDEN",
+        });
+      }
+      if (init?.method === "PATCH") {
+        return jsonResponse(200, {
+          data: { ...DETAIL, name: "Lọc dầu Toyota mới" },
+        });
+      }
+      if (url.endsWith(`/api/v1/admin/products/${PRODUCT_ID}`)) {
+        return jsonResponse(200, { data: DETAIL });
+      }
+      throw new Error(`unexpected fetch ${init?.method} ${url}`);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    renderPage();
+    await screen.findByDisplayValue("Lọc dầu Toyota");
+    // Best-effort options: the form still offers the product's own
+    // category/brand as the dropdown options.
+    expect((screen.getByLabelText("Danh mục") as HTMLSelectElement).value).toBe(
+      "c1",
+    );
+    expect(
+      (screen.getByLabelText("Thương hiệu") as HTMLSelectElement).value,
+    ).toBe("b1");
+
+    const nameInput = screen.getByLabelText("Tên sản phẩm");
+    await user.clear(nameInput);
+    await user.type(nameInput, "Lọc dầu Toyota mới");
+    await user.click(screen.getByRole("button", { name: "Lưu thay đổi" }));
+    await waitFor(() => {
+      expect(
+        fetchMock.mock.calls.some((call) => call[1]?.method === "PATCH"),
+      ).toBe(true);
+    });
+    const patchCall = fetchMock.mock.calls.find(
+      (call) => call[1]?.method === "PATCH",
+    );
+    expect(
+      JSON.parse((patchCall as [string, RequestInit])[1].body as string),
+    ).toEqual({
+      name: "Lọc dầu Toyota mới",
+    });
+    expect(await screen.findByText("Đã lưu sản phẩm")).toBeInTheDocument();
   });
 });
