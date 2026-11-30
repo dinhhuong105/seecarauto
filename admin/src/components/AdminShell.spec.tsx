@@ -230,4 +230,235 @@ describe("AdminShell", () => {
     renderShell(["products.view"]);
     expect(screen.getByText("Nội dung trang")).toBeInTheDocument();
   });
+
+  // Step 4 — D-5 B lock (M06-05): show matrix. Each test renders the shell
+  // with ONLY the item's permission and asserts the link shows with its real
+  // href. A dead link (no page yet) still renders with its real href when
+  // permitted — that is the decided behavior (D-5 B), not a bug. Products
+  // and Danh mục quyền already have show tests above, so they are not
+  // repeated here (12 new show tests = 14 items − 2 already covered).
+  describe("Step 4 show matrix (D-5 B lock)", () => {
+    it("shows the Dashboard menu with its real href when the account has dashboard.view", () => {
+      renderShell(["dashboard.view"]);
+      expect(screen.getByRole("link", { name: "Dashboard" })).toHaveAttribute(
+        "href",
+        "/dashboard",
+      );
+    });
+
+    it("shows the Danh mục menu with its real href when the account has categories.view", () => {
+      renderShell(["categories.view"]);
+      expect(screen.getByRole("link", { name: "Danh mục" })).toHaveAttribute(
+        "href",
+        "/categories",
+      );
+    });
+
+    it("shows the Thương hiệu menu with its real href when the account has brands.view", () => {
+      renderShell(["brands.view"]);
+      expect(
+        screen.getByRole("link", { name: "Thương hiệu" }),
+      ).toHaveAttribute("href", "/brands");
+    });
+
+    it("shows the Hãng xe menu with its real href when the account has vehicles.view", () => {
+      renderShell(["vehicles.view"]);
+      expect(screen.getByRole("link", { name: "Hãng xe" })).toHaveAttribute(
+        "href",
+        "/vehicles",
+      );
+    });
+
+    it("shows the Fitment menu with its real href when the account has fitments.view", () => {
+      renderShell(["fitments.view"]);
+      expect(screen.getByRole("link", { name: "Fitment" })).toHaveAttribute(
+        "href",
+        "/fitments",
+      );
+    });
+
+    it("shows the Lịch sử fitment menu with its real href when the account has fitments.view", () => {
+      renderShell(["fitments.view"]);
+      expect(
+        screen.getByRole("link", { name: "Lịch sử fitment" }),
+      ).toHaveAttribute("href", "/fitments/change-logs");
+    });
+
+    it("shows the Đơn hàng menu with its real href when the account has orders.view", () => {
+      renderShell(["orders.view"]);
+      expect(screen.getByRole("link", { name: "Đơn hàng" })).toHaveAttribute(
+        "href",
+        "/orders",
+      );
+    });
+
+    it("shows the Bài viết menu with its real href when the account has articles.view", () => {
+      renderShell(["articles.view"]);
+      expect(screen.getByRole("link", { name: "Bài viết" })).toHaveAttribute(
+        "href",
+        "/articles",
+      );
+    });
+
+    it("shows the Redirects menu with its real href when the account has redirects.view", () => {
+      renderShell(["redirects.view"]);
+      expect(screen.getByRole("link", { name: "Redirects" })).toHaveAttribute(
+        "href",
+        "/redirects",
+      );
+    });
+
+    it("shows the Vai trò & Quyền menu with its real href when the account has roles.view", () => {
+      renderShell(["roles.view"]);
+      expect(
+        screen.getByRole("link", { name: "Vai trò & Quyền" }),
+      ).toHaveAttribute("href", "/roles");
+    });
+
+    it("shows the Tài khoản admin menu with its real href when the account has users.view", () => {
+      renderShell(["users.view"]);
+      expect(
+        screen.getByRole("link", { name: "Tài khoản admin" }),
+      ).toHaveAttribute("href", "/users");
+    });
+
+    it("shows the Audit log menu with its real href when the account has audit.view", () => {
+      renderShell(["audit.view"]);
+      expect(screen.getByRole("link", { name: "Audit log" })).toHaveAttribute(
+        "href",
+        "/audit-logs",
+      );
+    });
+  });
+
+  // Step 4 — D-5 B lock (M06-05): hide matrix, one test per distinct
+  // permission code. Each test renders with ALL 12 codes except exactly one
+  // and asserts every item gated by that code is absent. Items sharing a
+  // code (roles.view → 2 items, fitments.view → 2 items) are asserted
+  // together in the same test.
+  describe("Step 4 hide matrix (D-5 B lock)", () => {
+    const without = (code: string) =>
+      ALL_PERMISSIONS.filter((permission) => permission !== code);
+
+    it("hides the Dashboard menu when the account lacks dashboard.view", () => {
+      renderShell(without("dashboard.view"));
+      expect(
+        screen.queryByRole("link", { name: "Dashboard" }),
+      ).not.toBeInTheDocument();
+    });
+
+    it("hides the Sản phẩm menu when the account lacks products.view", () => {
+      renderShell(without("products.view"));
+      expect(
+        screen.queryByRole("link", { name: "Sản phẩm" }),
+      ).not.toBeInTheDocument();
+    });
+
+    it("hides the Danh mục menu when the account lacks categories.view", () => {
+      renderShell(without("categories.view"));
+      expect(
+        screen.queryByRole("link", { name: "Danh mục" }),
+      ).not.toBeInTheDocument();
+    });
+
+    it("hides the Thương hiệu menu when the account lacks brands.view", () => {
+      renderShell(without("brands.view"));
+      expect(
+        screen.queryByRole("link", { name: "Thương hiệu" }),
+      ).not.toBeInTheDocument();
+    });
+
+    it("hides the Hãng xe menu when the account lacks vehicles.view", () => {
+      renderShell(without("vehicles.view"));
+      expect(
+        screen.queryByRole("link", { name: "Hãng xe" }),
+      ).not.toBeInTheDocument();
+    });
+
+    it("hides both Fitment menus when the account lacks fitments.view", () => {
+      renderShell(without("fitments.view"));
+      expect(
+        screen.queryByRole("link", { name: "Fitment" }),
+      ).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole("link", { name: "Lịch sử fitment" }),
+      ).not.toBeInTheDocument();
+    });
+
+    it("hides the Đơn hàng menu when the account lacks orders.view", () => {
+      renderShell(without("orders.view"));
+      expect(
+        screen.queryByRole("link", { name: "Đơn hàng" }),
+      ).not.toBeInTheDocument();
+    });
+
+    it("hides the Bài viết menu when the account lacks articles.view", () => {
+      renderShell(without("articles.view"));
+      expect(
+        screen.queryByRole("link", { name: "Bài viết" }),
+      ).not.toBeInTheDocument();
+    });
+
+    it("hides the Redirects menu when the account lacks redirects.view", () => {
+      renderShell(without("redirects.view"));
+      expect(
+        screen.queryByRole("link", { name: "Redirects" }),
+      ).not.toBeInTheDocument();
+    });
+
+    it("hides both role menus when the account lacks roles.view", () => {
+      renderShell(without("roles.view"));
+      expect(
+        screen.queryByRole("link", { name: "Vai trò & Quyền" }),
+      ).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole("link", { name: "Danh mục quyền" }),
+      ).not.toBeInTheDocument();
+    });
+
+    it("hides the Tài khoản admin menu when the account lacks users.view", () => {
+      renderShell(without("users.view"));
+      expect(
+        screen.queryByRole("link", { name: "Tài khoản admin" }),
+      ).not.toBeInTheDocument();
+    });
+
+    it("hides the Audit log menu when the account lacks audit.view", () => {
+      renderShell(without("audit.view"));
+      expect(
+        screen.queryByRole("link", { name: "Audit log" }),
+      ).not.toBeInTheDocument();
+    });
+  });
+
+  // Step 4 — create-only account (M06-09 gap, locked as-is — not fixed in
+  // Step 4): an account with only products.create has no *.view permission,
+  // so no menu item renders and the empty-sidebar line shows. /products/new
+  // is only reachable by direct URL (Revision 01, accepted temporary UX
+  // limit). This test locks the current state; it does NOT bless it as the
+  // desired long-term behavior.
+  it("shows no menu item and the empty-sidebar line for a create-only account (M06-09 gap, locked as-is — not fixed in Step 4)", () => {
+    renderShell(["products.create"]);
+    for (const label of [
+      "Dashboard",
+      "Sản phẩm",
+      "Danh mục",
+      "Thương hiệu",
+      "Hãng xe",
+      "Fitment",
+      "Lịch sử fitment",
+      "Đơn hàng",
+      "Bài viết",
+      "Redirects",
+      "Vai trò & Quyền",
+      "Danh mục quyền",
+      "Tài khoản admin",
+      "Audit log",
+    ]) {
+      expect(screen.queryByRole("link", { name: label })).not.toBeInTheDocument();
+    }
+    expect(
+      screen.getByText("Tài khoản chưa có quyền xem module nào."),
+    ).toBeInTheDocument();
+  });
 });
