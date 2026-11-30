@@ -13,16 +13,16 @@ Wireframe, Admin Dashboard, UI/UX Research).
 | M00 | 7 — DONE 7/7 |
 | M01 | 7 — DONE 7/7 |
 | M02 | 8 — DONE 5/8, BACKLOG 3/8 |
-| M03 | 10 — BACKLOG 10/10 |
+| M03 | 10 — DONE 1/10, BACKLOG 9/10 |
 | M04 | 9 — BACKLOG 9/9 |
 | M05 | 10 — BACKLOG 10/10 |
-| M06 | 9 — DONE 2/9, BACKLOG 7/9 |
+| M06 | 9 — DONE 3/9, IN_PROGRESS 1/9, BACKLOG 5/9 |
 | M07 | 10 — BACKLOG 9/10, BLOCKED 1/10 (M07-05) |
 | M08 | 9 — BACKLOG 9/9 |
 | M09 | 10 — BACKLOG 10/10 |
-| DONE | 21 (M00 7 + M01 7 + M02-01 + M02-02 + M02-03 + M02-05 + M02-06 + M06-02 + M06-03) |
-| IN_PROGRESS | 0 |
-| BACKLOG | 67 |
+| DONE | 23 (M00 7 + M01 7 + M02-01 + M02-02 + M02-03 + M02-05 + M02-06 + M03-01 + M06-02 + M06-03 + M06-04) |
+| IN_PROGRESS | 1 |
+| BACKLOG | 64 |
 | BLOCKED | 1 (M07-05) |
 
 ### ISSUE-01 — Mâu thuẫn tổng số task: 87 hay 89? — ĐÃ QUYẾT ĐỊNH (89)
@@ -132,7 +132,7 @@ chưa chốt nhưng không chặn thiết kế).
 
 | Task | Tên | Mục tiêu / Phạm vi | Priority | Phụ thuộc | Trạng thái |
 | --- | --- | --- | --- | --- | --- |
-| M03-01 | Products CRUD (admin) | CRUD sản phẩm (FR-042; status DRAFT/PUBLISHED/HIDDEN; soft delete) + NỀN TẢNG UI DÙNG CHUNG (G-05, quyết định ChatGPT 26/11/2026): cài Tailwind config + tokens M01-06 vào @seecarauto/ui (package đã có từ M00), dựng primitive Button/Input/Modal/Toast/Tooltip (system font fallback, chưa chốt D-07) — dựng nền tảng TRƯỚC, sau đó mới triển khai UI CRUD | Critical | M02-01, M02-05, M02-06; M01-06 (tokens/design system cho nền tảng UI) | BACKLOG |
+| M03-01 | Products CRUD (admin) | CRUD sản phẩm (FR-042; status DRAFT/PUBLISHED/HIDDEN; soft delete) + NỀN TẢNG UI DÙNG CHUNG (G-05, quyết định ChatGPT 26/11/2026): cài Tailwind config + tokens M01-06 vào @seecarauto/ui (package đã có từ M00), dựng primitive Button/Input/Modal/Toast/Tooltip (system font fallback, chưa chốt D-07) — dựng nền tảng TRƯỚC, sau đó mới triển khai UI CRUD | Critical | M02-01, M02-05, M02-06; M01-06 (tokens/design system cho nền tảng UI) | DONE — final closure ACCEPTED 29/11/2026 (commit 6df5934, docs-only) |
 | M03-02 | Categories + brands | CRUD danh mục (FR-015) + thương hiệu (FR-016); slug/redirect/delete (FR-017 → FR-020); phần UI dùng nền tảng M03-01 (G-05 — chỉ dùng tokens/components sau khi nền tảng sẵn sàng; phần backend/API không phụ thuộc nền tảng vẫn chuẩn bị được) | Critical | M02-01; M03-01 (nền tảng UI — phần UI) | BACKLOG |
 | M03-03 | SKU + product_identifiers (OEM codes) | 1 SKU nội bộ/sản phẩm + 4 loại mã khác (PART/OEM/Manufacturer/Alternate); chuẩn hóa + tìm chính xác, không fuzzy mạnh trên OEM (FR-035/FR-036) | Critical | M02-01 | BACKLOG |
 | M03-04 | Product images | Upload/sắp xếp/xóa ảnh sản phẩm (qua M02-04); ảnh chính + thứ tự hiển thị | High | M02-04, M03-01 | BACKLOG |
@@ -172,15 +172,15 @@ chưa chốt nhưng không chặn thiết kế).
 | M05-09 | Inventory (stock status; P1 quantity) | Hiển thị trạng thái kho P0 (IN_STOCK/OUT_OF_STOCK, FR-011); số lượng tồn là P1 (BR-012/AC-19) | High | M03-01 | BACKLOG |
 | M05-10 | Promotions (P1) | Khuyến mãi (FR-059, P1) | Medium | M05-03 | BACKLOG |
 
-## 8. M06 — Admin & Dynamic RBAC (tuần 10–13) — DONE 1/9, BACKLOG 8/9
+## 8. M06 — Admin & Dynamic RBAC (tuần 10–13) — DONE 3/9, IN_PROGRESS 1/9, BACKLOG 5/9
 
 | Task | Tên | Mục tiêu / Phạm vi | Priority | Phụ thuộc | Trạng thái |
 | --- | --- | --- | --- | --- | --- |
 | M06-01 | Admin users + bootstrap Super Admin | Bảng users (G-04); tạo tài khoản admin đầu tiên (bootstrap Super Admin — API chưa có endpoint tạo users, M01-05 đã ghi) | Critical | M02-01, M02-05; G-04 | BACKLOG |
 | M06-02 | Roles CRUD | CRUD vai trò (FR-082) | Critical | M02-06 | DONE — Stage 2 Pha 2 Revision 02 ACCEPTED 29/11/2026 (commit 0d3bee9; Pha 1 Backend ACCEPTED 28/11/2026, commit 64272e7); release gate M06-08 CLOSED |
 | M06-03 | Permission Catalog API/UI | Danh mục quyền theo module/action, chỉ xem (FR-080) | Critical | M02-06 | DONE — Stage 2 Pha 2 ACCEPTED 29/11/2026 (commit b3786da; Stage 1 ACCEPTED Revision 03, commit 5c653e8; Pha 1 Backend ACCEPTED Revision 01, commit a7bb966; Bước 4 ACCEPTED 29/11/2026, FIX-B4-01 CDP 401 PASS; crosscheck 36/36) |
-| M06-04 | user_roles + user_permissions exceptions | Gán vai trò; ngoại lệ user_permissions (FR-083) | High | M06-02, M06-03 | BACKLOG |
-| M06-05 | RBAC middleware (backend enforcement) | Backend kiểm tra mọi request (FR-086 — frontend chỉ ẩn nút); hiệu lực sau khi invalidate cache (FR-081) | Critical | M02-06, M06-03 | BACKLOG |
+| M06-04 | user_roles + user_permissions exceptions | Gán vai trò; ngoại lệ user_permissions (FR-083) | High | M06-02, M06-03 | DONE — closure ACCEPTED 29/11/2026 ~17:33 (commit 5031f8d) |
+| M06-05 | RBAC middleware (backend enforcement) | Backend kiểm tra mọi request (FR-086 — frontend chỉ ẩn nút); hiệu lực sau khi invalidate cache (FR-081) | Critical | M02-06, M06-03 | IN_PROGRESS — Step 5 DONE 30/11/2026 ~23:17 (brief-record d762c40), chờ nghiệm thu Step 6 |
 | M06-06 | Admin dashboard | Dashboard số liệu thật (FR-075); shortcut (FR-076); hiển thị theo quyền, trường không được xem → null (FR-077) | High | M06-05; M01-05 | BACKLOG |
 | M06-07 | Audit log | Log thay đổi phân quyền (FR-084) + thao tác quản trị | High | M02-01, M06-05 | BACKLOG |
 | M06-08 | Last-Super-Admin guard | Không cho Super Admin cuối cùng tự khóa mình (FR-085) | High | M06-02, M06-05 | BACKLOG |
