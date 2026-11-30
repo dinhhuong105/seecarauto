@@ -4,13 +4,17 @@
 // Rev 04: FIX-08 single structure binding discovery to the scan set).
 //
 // Unit spec, no HTTP/DB/Redis. It enumerates every route handler of the
-// five production controllers, mirrors exactly how PermissionsGuard reads
+// seven production controllers, mirrors exactly how PermissionsGuard reads
 // metadata (Reflector.getAllAndOverride on [handler, class], guards merged
 // class + handler), and classifies each handler into exactly one approved
 // group against docs/api/openapi.yaml (parsed at runtime, never hard-coded):
 //   (a) approved public — in the §3.1 allowlist AND x-required-permission
-//       null in OpenAPI; no guards, no @RequirePermission (FIX-04: null
-//       in OpenAPI is necessary but NOT sufficient)
+//       null in OpenAPI; no guards except exactly one PublicRateLimitGuard,
+//       no @RequirePermission (FIX-04: null in OpenAPI is necessary but
+//       NOT sufficient; Step 3 Option 1 (ChatGPT 30/11/2026): the single
+//       allowed guard is the rate limiter, which neither authenticates
+//       nor authorizes — any other guard, or the rate limiter plus
+//       another guard, still FAILs)
 //   (b) specific permission — exactly {JwtAuthGuard, PermissionsGuard}
 //       + @RequirePermission equal to the OpenAPI code
 //   (c) JWT-only `*` (GET /me, POST /logout) — exactly {JwtAuthGuard},
@@ -22,7 +26,7 @@
 // A glob completeness check + a @Controller discovery scan (FIX-05,
 // refined by FIX-06 (file, name) identity and FIX-07 AST discovery,
 // bound to the scan set by FIX-08) +
-// a 17-handler tripwire catch controllers or handlers added without
+// a 24-handler tripwire catch controllers or handlers added without
 // updating this scan on purpose.
 
 import * as fs from "node:fs";
@@ -41,6 +45,11 @@ import { AppController } from "../app.controller";
 import { AuthController } from "../auth/auth.controller";
 import { JwtAuthGuard } from "../auth/jwt-auth.guard";
 import { PermissionsCatalogController } from "../permissions-catalog/permissions-catalog.controller";
+import {
+  AdminProductsController,
+  ProductsController,
+} from "../products/products.controller";
+import { PublicRateLimitGuard } from "../products/public-rate-limit.guard";
 import { PermissionsGuard } from "./permissions.guard";
 import { RequirePermission } from "./require-permission.decorator";
 import { RBAC_REQUIRED_PERMISSION_KEY } from "./require-permission.decorator";
@@ -114,6 +123,18 @@ const SCANNED_CONTROLLERS: readonly ScannedController[] = [
     controller: PermissionsCatalogController,
     file: "permissions-catalog/permissions-catalog.controller.ts",
     name: "PermissionsCatalogController",
+  },
+  {
+    // M06-05 Step 3 (D-1): two controllers in ONE file — the glob test
+    // counts distinct files (6), not entries (7); see the test below.
+    controller: AdminProductsController,
+    file: "products/products.controller.ts",
+    name: "AdminProductsController",
+  },
+  {
+    controller: ProductsController,
+    file: "products/products.controller.ts",
+    name: "ProductsController",
   },
   {
     controller: RolesController,
@@ -243,8 +264,8 @@ const APPROVED_PUBLIC_ALLOWLIST = new Set([
 const EXPECTED_PUBLIC_ALLOWLIST_SIZE = 35;
 
 // Expected handler count (brief §2.2, counted from code):
-// App 2 + Auth 4 + Roles 6 + Catalog 1 + Users 4.
-const EXPECTED_HANDLER_COUNT = 17;
+// App 2 + Auth 4 + Roles 6 + Catalog 1 + Users 4 + Products 7.
+const EXPECTED_HANDLER_COUNT = 24;
 const EXPECTED_CATALOG_SIZE = 39;
 
 const METHOD_NAMES: Record<number, HttpMethod | undefined> = {
@@ -387,12 +408,23 @@ export function classifyHandler(
   if (required === null) {
     // (a) Approved public endpoint. Null in OpenAPI is necessary but
     // NOT sufficient (FIX-04): the method + path must also be in the
-    // approved public allowlist (brief §3.1).
-    if (handler.guards.length > 0) {
+    // approved public allowlist (brief §3.1). Step 3 Option 1
+    // (ChatGPT 30/11/2026): a public handler may carry no guards, or
+    // exactly one guard that is PublicRateLimitGuard — the rate limiter
+    // neither authenticates nor authorizes, so the public character of
+    // the endpoint is unchanged. Any other guard, or PublicRateLimitGuard
+    // plus another guard, still FAILs (see the two Option 1 negative
+    // controls). Do NOT use `.includes(PublicRateLimitGuard)` here:
+    // that would allow another guard alongside it.
+    const publicGuardsOk =
+      handler.guards.length === 0 ||
+      (handler.guards.length === 1 &&
+        handler.guards[0] === PublicRateLimitGuard);
+    if (!publicGuardsOk) {
       return {
         group: "a-public",
         ok: false,
-        reason: `public handler ${key} must not carry guards`,
+        reason: `public handler ${key} must carry no guards except exactly one PublicRateLimitGuard`,
       };
     }
     if (handler.permission !== undefined) {
@@ -614,16 +646,46 @@ class FakePublicNotAllowlistedController {
   }
 }
 
+// Fake public controllers for the Step 3 Option 1 negative meta-tests
+// (ChatGPT 30/11/2026): a public handler (in the §3.1 allowlist, null
+// in OpenAPI) that carries a guard other than PublicRateLimitGuard —
+// or PublicRateLimitGuard plus another guard — must FAIL
+// classification. The only guard a public handler may carry is
+// exactly one PublicRateLimitGuard.
+@Controller("products")
+class FakePublicWithJwtGuardController {
+  @Get()
+  @UseGuards(JwtAuthGuard)
+  listProducts(): string {
+    return "fake";
+  }
+}
+
+@Controller("products")
+class FakePublicWithRateLimitAndJwtGuardController {
+  @Get()
+  @UseGuards(PublicRateLimitGuard, JwtAuthGuard)
+  listProducts(): string {
+    return "fake";
+  }
+}
+
 describe("guard coverage (M06-05, AC-05)", () => {
   const openApi = loadOpenApiDoc();
   const handlers = SCANNED_CONTROLLERS.flatMap((entry) =>
     scanController(entry.controller as unknown as ControllerClass),
   );
 
-  it("finds exactly the 5 production controller files (glob completeness)", () => {
+  it("finds exactly the 6 production controller files (glob completeness)", () => {
     const srcDir = path.resolve(__dirname, "..");
     const files = findControllerFiles(srcDir);
-    expect(files).toHaveLength(SCANNED_CONTROLLERS.length);
+    // Step 3: 6 files but 7 entries — AdminProductsController and
+    // ProductsController share products/products.controller.ts, so the
+    // file count is the size of the DISTINCT file set, not the entry
+    // count (the old assertion would FAIL here by design).
+    expect(files).toHaveLength(
+      new Set(SCANNED_CONTROLLERS.map((entry) => entry.file)).size,
+    );
     const scannedNames = new Set(
       SCANNED_CONTROLLERS.map((entry) => entry.name),
     );
@@ -632,7 +694,7 @@ describe("guard coverage (M06-05, AC-05)", () => {
     }
   });
 
-  it("scans exactly 17 handlers (App 2 + Auth 4 + Roles 6 + Catalog 1 + Users 4)", () => {
+  it("scans exactly 24 handlers (App 2 + Auth 4 + Roles 6 + Catalog 1 + Users 4 + Products 7)", () => {
     expect(handlers).toHaveLength(EXPECTED_HANDLER_COUNT);
   });
 
@@ -644,8 +706,8 @@ describe("guard coverage (M06-05, AC-05)", () => {
     const violations = results.filter((entry) => !entry.result.ok);
     expect(violations).toEqual([]);
     const groups = results.map((entry) => entry.result.group);
-    expect(groups.filter((group) => group === "b-permission")).toHaveLength(11);
-    expect(groups.filter((group) => group === "a-public")).toHaveLength(2);
+    expect(groups.filter((group) => group === "b-permission")).toHaveLength(16);
+    expect(groups.filter((group) => group === "a-public")).toHaveLength(4);
     expect(groups.filter((group) => group === "c-jwt-only")).toHaveLength(2);
     expect(groups.filter((group) => group === "system")).toHaveLength(2);
   });
@@ -689,7 +751,7 @@ describe("guard coverage (M06-05, AC-05)", () => {
     expect(missing).toEqual([]);
   });
 
-  it("discovers exactly the 5 production @Controller classes (FIX-05/FIX-06/FIX-07/FIX-08)", () => {
+  it("discovers exactly the 7 production @Controller classes (FIX-05/FIX-06/FIX-07/FIX-08)", () => {
     const srcDir = path.resolve(__dirname, "..");
     // FIX-08: the identities compared here are derived from the SAME
     // single SCANNED_CONTROLLERS structure that feeds scanController(),
@@ -808,6 +870,26 @@ describe("guard coverage (M06-05, AC-05)", () => {
       },
     };
     const result = classifyHandler(scanned[0], docWithRoguePublic);
+    expect(result.group).toBe("a-public");
+    expect(result.ok).toBe(false);
+  });
+
+  it("negative control: public handler carrying only JwtAuthGuard is group (a) FAIL (Step 3 Option 1)", () => {
+    const scanned = scanController(
+      FakePublicWithJwtGuardController as unknown as ControllerClass,
+    );
+    expect(scanned).toHaveLength(1);
+    const result = classifyHandler(scanned[0], openApi);
+    expect(result.group).toBe("a-public");
+    expect(result.ok).toBe(false);
+  });
+
+  it("negative control: public handler carrying PublicRateLimitGuard plus JwtAuthGuard is group (a) FAIL (Step 3 Option 1)", () => {
+    const scanned = scanController(
+      FakePublicWithRateLimitAndJwtGuardController as unknown as ControllerClass,
+    );
+    expect(scanned).toHaveLength(1);
+    const result = classifyHandler(scanned[0], openApi);
     expect(result.group).toBe("a-public");
     expect(result.ok).toBe(false);
   });

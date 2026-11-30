@@ -8,14 +8,14 @@
 // only, mirroring auth/roles/users e2e specs.
 //
 // What this spec proves (and nothing else):
-// - The 11 deployed group-A operations: no token -> 401 UNAUTHENTICATED,
+// - The 16 deployed group-A operations: no token -> 401 UNAUTHENTICATED,
 //   token without the code -> 403 FORBIDDEN, token with the code ->
 //   the success code OpenAPI declares for the operation.
 // - The 2 JWT-only group-B operations (GET /me, POST /logout): no token
 //   -> 401, and BOTH a full-permission and a no-permission admin pass
 //   (code `*` means "any authenticated admin").
 // - Public samples (AC-06): /health and / return 200 without a token;
-//   the 4 routes with no controller yet return 404 routing — asserted
+//   the 3 routes with no controller yet return 404 routing — asserted
 //   as "not 401 and not 403" (not blocked by auth), never as success.
 // Two traps are locked in this file:
 // - PUT /roles/{id}/permissions needs a fresh ETag via GET + If-Match
@@ -29,9 +29,12 @@
 jest.setTimeout(60_000);
 
 import "reflect-metadata";
+import * as fs from "node:fs";
+import * as path from "node:path";
 import { INestApplication } from "@nestjs/common";
 import { Test, TestingModule } from "@nestjs/testing";
 import { randomUUID } from "node:crypto";
+import * as yaml from "js-yaml";
 import * as request from "supertest";
 import { AppModule } from "../src/app.module";
 import { configureApp } from "../src/app-setup";
@@ -171,6 +174,52 @@ describe("Permission enforcement probes (e2e)", () => {
     const user = await createUser(freshUsername());
     const token = await loginOk(user.username);
     return { user, token };
+  }
+
+  // Products fixtures (Step 3): brand + category rows for the admin
+  // Products probes. Slugs/SKUs are unique per call; the beforeEach
+  // wipe does not touch product tables, so no two probes can collide.
+  let skuCounter = 0;
+  const freshSku = () => `E2E-SCA-${String(++skuCounter).padStart(4, "0")}`;
+  const freshSlug = (base: string) => `${base}-${randomUUID().slice(0, 8)}`;
+
+  async function makeBrand(name = "E2E Aisin") {
+    return prisma.brand.create({
+      data: { name, slug: freshSlug("e2e-aisin") },
+    });
+  }
+
+  async function makeCategory(name = "E2E Bơm nước") {
+    return prisma.category.create({
+      data: { name, slug: freshSlug("e2e-bom-nuoc") },
+    });
+  }
+
+  async function brandAndCategory() {
+    const brand = await makeBrand();
+    const category = await makeCategory();
+    return { brand, category };
+  }
+
+  function productBody(brandId: string, categoryId: string) {
+    return {
+      name: "E2E Bơm nước làm mát",
+      sku: freshSku(),
+      categoryId,
+      brandId,
+      price: 550000,
+      availabilityStatus: "IN_STOCK",
+    };
+  }
+
+  /** Creates a product through the admin API (201); returns its id. */
+  async function createProductApi(token: string) {
+    const { brand, category } = await brandAndCategory();
+    const res = await req("post", "/admin/products", token).send(
+      productBody(brand.id, category.id),
+    );
+    expect(res.status).toBe(201);
+    return res.body.data.id as string;
   }
 
   function req(
@@ -574,6 +623,140 @@ describe("Permission enforcement probes (e2e)", () => {
     });
   });
 
+  // ------------------------------------------------- group A: products
+
+  describe("POST /admin/products (products.create)", () => {
+    it("no token -> 401 UNAUTHENTICATED", async () => {
+      const { brand, category } = await brandAndCategory();
+      expectUnauthenticated(
+        await req("post", "/admin/products").send(
+          productBody(brand.id, category.id),
+        ),
+      );
+    });
+
+    it("token without products.create -> 403 FORBIDDEN", async () => {
+      const { token } = await noPermAdmin();
+      const { brand, category } = await brandAndCategory();
+      expectForbidden(
+        await req("post", "/admin/products", token).send(
+          productBody(brand.id, category.id),
+        ),
+      );
+    });
+
+    it("token with products.create -> 201 + created product", async () => {
+      const { token } = await adminWith(["products.create"]);
+      const { brand, category } = await brandAndCategory();
+      const res = await req("post", "/admin/products", token).send(
+        productBody(brand.id, category.id),
+      );
+      expect(res.status).toBe(201);
+      expect(res.body.data.name).toBe("E2E Bơm nước làm mát");
+    });
+  });
+
+  describe("GET /admin/products (products.view)", () => {
+    it("no token -> 401 UNAUTHENTICATED", async () => {
+      expectUnauthenticated(await req("get", "/admin/products"));
+    });
+
+    it("token without products.view -> 403 FORBIDDEN", async () => {
+      const { token } = await noPermAdmin();
+      expectForbidden(await req("get", "/admin/products", token));
+    });
+
+    it("token with products.view -> 200 + data is an array", async () => {
+      const { token } = await adminWith(["products.view"]);
+      const res = await req("get", "/admin/products", token);
+      expect(res.status).toBe(200);
+      expect(Array.isArray(res.body.data)).toBe(true);
+      expect(res.body.meta).toMatchObject({
+        page: expect.any(Number),
+        limit: expect.any(Number),
+        total: expect.any(Number),
+        totalPages: expect.any(Number),
+      });
+    });
+  });
+
+  describe("GET /admin/products/{productId} (products.view)", () => {
+    it("no token -> 401 UNAUTHENTICATED", async () => {
+      expectUnauthenticated(
+        await req("get", `/admin/products/${randomUUID()}`),
+      );
+    });
+
+    it("token without products.view -> 403 FORBIDDEN", async () => {
+      const { token } = await noPermAdmin();
+      expectForbidden(
+        await req("get", `/admin/products/${randomUUID()}`, token),
+      );
+    });
+
+    it("token with products.view -> 200 + product detail", async () => {
+      const { token: createToken } = await adminWith(["products.create"]);
+      const id = await createProductApi(createToken);
+      const { token } = await adminWith(["products.view"]);
+      const res = await req("get", `/admin/products/${id}`, token);
+      expect(res.status).toBe(200);
+      expect(res.body.data.id).toBe(id);
+    });
+  });
+
+  describe("PATCH /admin/products/{productId} (products.update)", () => {
+    it("no token -> 401 UNAUTHENTICATED", async () => {
+      expectUnauthenticated(
+        await req("patch", `/admin/products/${randomUUID()}`).send({
+          name: "E2E Đổi tên",
+        }),
+      );
+    });
+
+    it("token without products.update -> 403 FORBIDDEN", async () => {
+      const { token } = await noPermAdmin();
+      expectForbidden(
+        await req("patch", `/admin/products/${randomUUID()}`, token).send({
+          name: "E2E Đổi tên",
+        }),
+      );
+    });
+
+    it("token with products.update -> 200 + renamed product", async () => {
+      const { token: createToken } = await adminWith(["products.create"]);
+      const id = await createProductApi(createToken);
+      const { token } = await adminWith(["products.update"]);
+      const res = await req("patch", `/admin/products/${id}`, token).send({
+        name: "E2E Đổi tên",
+      });
+      expect(res.status).toBe(200);
+      expect(res.body.data.name).toBe("E2E Đổi tên");
+    });
+  });
+
+  describe("DELETE /admin/products/{productId} (products.delete)", () => {
+    it("no token -> 401 UNAUTHENTICATED", async () => {
+      expectUnauthenticated(
+        await req("delete", `/admin/products/${randomUUID()}`),
+      );
+    });
+
+    it("token without products.delete -> 403 FORBIDDEN", async () => {
+      const { token } = await noPermAdmin();
+      expectForbidden(
+        await req("delete", `/admin/products/${randomUUID()}`, token),
+      );
+    });
+
+    it("token with products.delete -> 204", async () => {
+      const { token: createToken } = await adminWith(["products.create"]);
+      const id = await createProductApi(createToken);
+      const { token } = await adminWith(["products.delete"]);
+      const res = await req("delete", `/admin/products/${id}`, token);
+      expect(res.status).toBe(204);
+    });
+  });
+
   // ------------------------------------------------- group B: JWT-only
 
   describe("GET /auth/admin/me (code `*`)", () => {
@@ -633,11 +816,16 @@ describe("Permission enforcement probes (e2e)", () => {
       expect(res.status).toBe(200);
     });
 
-    it("GET /products without token -> 404 routing, NOT 401/403 (no controller yet)", async () => {
+    it("GET /products without token -> 200 + public list shape (controller exists now)", async () => {
       const res = await req("get", "/products");
-      expect(res.status).not.toBe(401);
-      expect(res.status).not.toBe(403);
-      expect(res.status).toBe(404);
+      expect(res.status).toBe(200);
+      expect(Array.isArray(res.body.data)).toBe(true);
+      expect(res.body.meta).toMatchObject({
+        page: expect.any(Number),
+        limit: expect.any(Number),
+        total: expect.any(Number),
+        totalPages: expect.any(Number),
+      });
     });
 
     it("GET /categories/{slug} without token -> 404 routing, NOT 401/403 (no controller yet)", async () => {
@@ -659,6 +847,33 @@ describe("Permission enforcement probes (e2e)", () => {
       expect(res.status).not.toBe(401);
       expect(res.status).not.toBe(403);
       expect(res.status).toBe(404);
+    });
+  });
+
+  // ------------------------------------------------- AC-08: no dual admin API
+
+  describe("no dual admin API (AC-08, Step 3)", () => {
+    it("OpenAPI has no admin operation under /products (only the 2 public GETs)", () => {
+      const doc = yaml.load(
+        fs.readFileSync(
+          path.resolve(__dirname, "../../docs/api/openapi.yaml"),
+          "utf8",
+        ),
+      ) as { paths: Record<string, Record<string, unknown>> };
+      // The old admin operations must not come back: POST/PATCH/DELETE
+      // under /products* would be a second admin API next to
+      // /admin/products*. This FAILs if anyone restores them.
+      for (const p of ["/products", "/products/{productId}"]) {
+        expect(Object.keys(doc.paths[p]).sort()).toEqual(["get"]);
+      }
+      // The 5 admin operations live only under /admin/products*.
+      expect(Object.keys(doc.paths["/admin/products"]).sort()).toEqual([
+        "get",
+        "post",
+      ]);
+      expect(
+        Object.keys(doc.paths["/admin/products/{productId}"]).sort(),
+      ).toEqual(["delete", "get", "patch"]);
     });
   });
 });

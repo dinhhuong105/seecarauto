@@ -6,6 +6,7 @@ import { AuthModule } from "./auth/auth.module";
 import { PermissionsCatalogModule } from "./permissions-catalog/permissions-catalog.module";
 import { validateAuthEnv } from "./auth/auth.config";
 import { PrismaModule } from "./prisma/prisma.module";
+import { ProductsModule } from "./products/products.module";
 import { QueueModule } from "./queue/queue.module";
 import { RbacModule } from "./rbac/rbac.module";
 import { RedisModule } from "./redis/redis.module";
@@ -46,6 +47,8 @@ import { validateSwaggerEnv } from "./swagger";
     // M06-04: User Role Assignment & User Permission Exceptions
     // (4 endpoints, RB-15).
     UsersModule,
+    // M03-01: Products endpoints (7 operations: 5 admin + 2 public).
+    ProductsModule,
   ],
   controllers: [AppController],
   providers: [AppService],
