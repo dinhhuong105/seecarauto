@@ -14,7 +14,7 @@ Hành động theo FR-080: View / Create / Update / Delete / Export / Cancel / M
 | Module | View | Create | Update | Delete | Export | Cancel | Manage | Endpoint chính |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Dashboard | `dashboard.view` | — | — | — | — | — | — | `GET /admin/dashboard/summary` |
-| Sản phẩm (products) | `products.view`¹ | `products.create` | `products.update` | `products.delete` | —² | — | — | `GET/POST /products`, `PATCH/DELETE /products/{productId}` |
+| Sản phẩm (products) | `products.view`¹ | `products.create` | `products.update` | `products.delete` | —² | — | — | `GET /products` (public) + `GET/POST /admin/products`, `GET/PATCH/DELETE /admin/products/{productId}` |
 | Danh mục (categories) | `categories.view`¹ | `categories.create` | `categories.update` | `categories.delete` | —² | — | — | `GET/POST /categories`, `PATCH/DELETE /categories/{slug}` |
 | Thương hiệu (brands) | `brands.view`¹ | `brands.create` | `brands.update` | `brands.delete` | —² | — | — | `GET/POST /brands`, `PATCH/DELETE /brands/{slug}` |
 | Hãng xe (vehicles) | `vehicles.view`¹ | `vehicles.create` | `vehicles.update` | `vehicles.delete` | —² | — | — | `GET/POST /vehicles/makes`, `POST /vehicles/models|generations|variants`, `PATCH/DELETE …/{slug\|id}` |
@@ -29,7 +29,7 @@ Hành động theo FR-080: View / Create / Update / Delete / Export / Cancel / M
 
 Chú thích:
 
-1. **View là quyền hiển thị màn hình, không phải quyền gọi `GET`:** API dùng merged-path — các `GET` danh sách/chi tiết (sản phẩm, danh mục, thương hiệu, hãng xe, bài viết) là public (`x-required-permission: null`) để website khách hàng đọc. Quyền `*.view` của module dùng để quyết định hiển thị màn hình/sidebar trong admin (FR-077) và để gọi các endpoint admin-only của module (ví dụ: `GET /fitments/change-logs`, `GET /orders`).
+1. **View là quyền hiển thị màn hình, không phải quyền gọi `GET`:** API dùng merged-path — các `GET` danh sách/chi tiết (sản phẩm, danh mục, thương hiệu, hãng xe, bài viết) là public (`x-required-permission: null`) để website khách hàng đọc — trừ `GET /admin/products` và `GET /admin/products/{productId}` (admin-only, guard `products.view`). Quyền `*.view` của module dùng để quyết định hiển thị màn hình/sidebar trong admin (FR-077) và để gọi các endpoint admin-only của module (ví dụ: `GET /fitments/change-logs`, `GET /orders`).
 2. **Export chưa có endpoint:** FR-080 liệt kê hành động Export trong ma trận, nhưng không endpoint P0 nào dùng permission export. Ô Export để "—" trong toàn bộ ma trận — M02/M03 chốt khi có tính năng xuất dữ liệu (không tự tạo `*.export`).
 3. **Không có permission Update:** module Fitment và Redirects không có `*.update` trong API — sửa fitment = xóa + gắn lại; sửa redirect = xóa + tạo mới. Ma trận ghi đúng thực tế API, không tự thêm.
 4. **Đơn hàng không có Create/Delete:** đơn hàng do khách tạo qua website (`POST /orders` public); admin không tạo đơn, không xóa đơn — chỉ xem/cập nhật trạng thái/xác nhận chuyển khoản/hủy (FR-060 → FR-066).
@@ -76,7 +76,7 @@ Chú thích:
 | Export chưa có permission/endpoint tương ứng | Ô Export = "—" toàn ma trận; không tự tạo `*.export` | M02/M03 |
 | Manage không phải permission code độc lập trong API hiện tại | Cột Manage ánh xạ theo từng module: đơn hàng → `orders.confirm` (`POST /orders/{orderId}/confirm-payment`); các module khác không có hành động Manage | Đã chốt trong API hiện tại (M01-03) |
 | API_SPEC §6 liệt kê `fitments.update` trong bảng module nhưng không endpoint nào trong OpenAPI dùng code này | Ma trận ghi theo OpenAPI (Fitment không có Update — sửa = xóa + gắn lại), không tự thêm `fitments.update` | M02 (xác nhận khi triển khai RBAC) |
-| 4 code `*.view` (products/categories/brands/articles) chỉ có trong bảng module API_SPEC §6, không xuất hiện trong `x-required-permission` của OpenAPI (các `GET` tương ứng là public) | Các code này là quyền hiển thị màn hình theo §6, không phải quyền gọi endpoint — ma trận và sitemap ghi rõ nguồn | Đã chốt trong API_SPEC §6 (M01-03) |
+| 3 code `*.view` (categories/brands/articles) chỉ có trong bảng module API_SPEC §6, không xuất hiện trong `x-required-permission` của OpenAPI (các `GET` tương ứng là public) | Các code này là quyền hiển thị màn hình theo §6, không phải quyền gọi endpoint — ma trận và sitemap ghi rõ nguồn | Đã chốt trong API_SPEC §6 (M01-03) |
 | Không có endpoint admin xem liên hệ | Không có module quản lý liên hệ trong admin | M01-04/M05 (đích đến form liên hệ) |
 
 ## 7. Truy vết ma trận → API
@@ -90,3 +90,4 @@ Chú thích:
 | Phiên bản | Ngày | Nội dung |
 | --- | --- | --- |
 | v0.1 (bản đầu) | 26/11/2026 | Bản đầu M01-05: ma trận 13 module × 7 hành động, 5 vai trò ví dụ, quy tắc chặn/audit, gap. Trạng thái IN_REVIEW, chờ ChatGPT review. |
+| v0.2 | 30/11/2026 | Step 3 (M06-05) theo D-1: dòng Sản phẩm chuyển 5 operation admin sang `/admin/products*` (public `GET /products` giữ nguyên); chú thích 1 thêm ngoại lệ `GET /admin/products` và `GET /admin/products/{productId}` (admin-only, guard `products.view`); gap `*.view` thu hẹp 4 → 3 code (`products.view` nay xuất hiện trong `x-required-permission`). Trạng thái IN_REVIEW, chờ ChatGPT review. |
