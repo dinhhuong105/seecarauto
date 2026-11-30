@@ -186,7 +186,7 @@ components:
             $ref: '#/components/schemas/CategoryTree'
     ProductIdentifier:
       type: object
-      required: [id, productId, identifierType, identifierValue, normalizedValue]
+      required: [id, productId, identifierType, identifierValue, normalizedValue, issuingMakeId, issuingBrandId, isPrimary]
       properties:
         id:
           type: string
@@ -278,6 +278,26 @@ components:
           type: string
           enum: [SKU_EXACT, OEM_EXACT, MPN_EXACT, NAME, BRAND, FUZZY]
           description: Chỉ có trong kết quả /search — loại khớp theo thứ tự ưu tiên ADR-010
+    AdminProductSummary:
+      allOf:
+        - $ref: '#/components/schemas/ProductSummary'
+        - type: object
+          required: [status]
+          properties:
+            status:
+              type: string
+              enum: [DRAFT, PUBLISHED, HIDDEN]
+              description: Trạng thái sản phẩm (chỉ có trong response admin)
+    AdminPaginationMeta:
+      allOf:
+        - $ref: '#/components/schemas/PaginationMeta'
+        - type: object
+          required: [draftCount]
+          properties:
+            draftCount:
+              type: integer
+              description: "Tổng số sản phẩm DRAFT chưa soft delete sau khi áp dụng mọi filter khác ngoại trừ status, không phụ thuộc phân trang"
+              example: 12
     VehicleApplicationSummary:
       type: object
       required: [id, makeId, modelId]
@@ -1031,13 +1051,96 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
+  /products/{productId}:
+    get:
+      operationId: getProduct
+      tags: [Products]
+      summary: Chi tiết sản phẩm (kèm 4 loại mã, hình ảnh, thông số, fitment, SEO)
+      x-required-permission: null
+      security: []
+      parameters:
+        - name: productId
+          in: path
+          required: true
+          schema: { type: string }
+          description: UUID hoặc slug (server thử UUID trước, không khớp thì tra theo slug)
+      responses:
+        '200':
+          description: Chi tiết sản phẩm
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/ProductDetail' }
+        '404':
+          description: Sản phẩm không tồn tại, đã ẩn hoặc đã xóa
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+  /admin/products:
+    get:
+      operationId: listAdminProducts
+      tags: [Products]
+      summary: Danh sách sản phẩm (admin, kèm DRAFT/HIDDEN)
+      x-required-permission: products.view
+      security: [{ AdminAuth: [] }]
+      parameters:
+        - name: status
+          in: query
+          schema: { type: string, enum: [DRAFT, PUBLISHED, HIDDEN] }
+        - name: categorySlug
+          in: query
+          schema: { type: string }
+        - name: brandSlug
+          in: query
+          schema: { type: string }
+        - name: availabilityStatus
+          in: query
+          schema: { type: string, enum: [IN_STOCK, OUT_OF_STOCK] }
+        - name: q
+          in: query
+          schema: { type: string }
+        - name: sort
+          in: query
+          schema: { type: string, enum: [newest, price_asc, price_desc, name_asc], default: newest }
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/LimitParam'
+      responses:
+        '200':
+          description: Danh sách sản phẩm
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/AdminProductSummary' }
+                  meta: { $ref: '#/components/schemas/AdminPaginationMeta' }
+        '400':
+          description: Input không hợp lệ
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '401':
+          description: Chưa đăng nhập
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '403':
+          description: Không có quyền products.view
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
     post:
       operationId: createProduct
       tags: [Products]
       summary: Tạo sản phẩm (admin)
       x-required-permission: products.create
-      x-status: provisional
-      x-blocked-by: PD-02 (số SKU mỗi sản phẩm do Henry chốt — xem API_SPEC mục 21)
       security: [{ AdminAuth: [] }]
       requestBody:
         required: true
@@ -1059,11 +1162,13 @@ paths:
                   type: array
                   items:
                     type: object
+                    required: [type, value]
                     properties:
                       type: { type: string, enum: [PART_NUMBER, OEM_NUMBER, MANUFACTURER_PART_NUMBER, ALTERNATE_NUMBER] }
                       value: { type: string }
                       issuingMakeId: { type: ["string", "null"], format: uuid }
                       issuingBrandId: { type: ["string", "null"], format: uuid }
+                      isPrimary: { type: boolean }
       responses:
         '201':
           description: Sản phẩm đã tạo
@@ -1094,19 +1199,15 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
-  /products/{productId}:
+  /admin/products/{productId}:
     get:
-      operationId: getProduct
+      operationId: getAdminProduct
       tags: [Products]
-      summary: Chi tiết sản phẩm (kèm 4 loại mã, hình ảnh, thông số, fitment, SEO)
-      x-required-permission: null
-      security: []
+      summary: Chi tiết sản phẩm (admin, mọi trạng thái)
+      x-required-permission: products.view
+      security: [{ AdminAuth: [] }]
       parameters:
-        - name: productId
-          in: path
-          required: true
-          schema: { type: string }
-          description: UUID hoặc slug (server thử UUID trước, không khớp thì tra theo slug)
+        - $ref: '#/components/parameters/ProductIdParam'
       responses:
         '200':
           description: Chi tiết sản phẩm
@@ -1117,15 +1218,32 @@ paths:
                 required: [data]
                 properties:
                   data: { $ref: '#/components/schemas/ProductDetail' }
-        '404':
-          description: Sản phẩm không tồn tại, đã ẩn hoặc đã xóa
+        '400':
+          description: productId không phải UUID
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
+        '401':
+          description: Chưa đăng nhập
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '403':
+          description: Không có quyền products.view
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404':
+          description: Sản phẩm không tồn tại
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
     patch:
       operationId: updateProduct
       tags: [Products]
       summary: Sửa sản phẩm (admin)
+      description: "Gửi trường `sku` sẽ bị từ chối bằng 400 VALIDATION_ERROR (GAP-04 — không đổi SKU qua PATCH; `sku` không thuộc schema này, field lạ khác bị loại bỏ lặng lẽ theo whitelist)."
       x-required-permission: products.update
       security: [{ AdminAuth: [] }]
       parameters:
@@ -1179,8 +1297,6 @@ paths:
       tags: [Products]
       summary: Xóa sản phẩm — soft delete (admin); chặn khi đã có trong đơn hàng
       x-required-permission: products.delete
-      x-status: provisional
-      x-blocked-by: PD-05 (quy tắc xóa khi còn dữ liệu liên quan do Henry chốt — xem API_SPEC mục 21)
       security: [{ AdminAuth: [] }]
       parameters:
         - $ref: '#/components/parameters/ProductIdParam'
