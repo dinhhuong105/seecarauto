@@ -108,6 +108,22 @@ export default function RoleDetailPage() {
       );
       setMatrix(updated);
       showToast({ kind: "success", title: "Đã lưu quyền." });
+    } catch (err) {
+      // M06-08 Step 3 (G-07 B): distinguish the two 403 codes. A
+      // generic FORBIDDEN (e.g. roles.update revoked mid-session) goes
+      // to the shared forbidden card and is swallowed — it must never
+      // be shown as a Super Admin message. LAST_SUPER_ADMIN and every
+      // other error rethrow so PermissionMatrix shows the API message
+      // inline (412 → stale state) instead.
+      if (
+        err instanceof ApiError &&
+        err.status === 403 &&
+        err.code !== "LAST_SUPER_ADMIN"
+      ) {
+        setForbidden(true);
+        return;
+      }
+      throw err;
     } finally {
       setSaving(false);
     }

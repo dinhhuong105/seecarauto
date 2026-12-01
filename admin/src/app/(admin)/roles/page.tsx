@@ -135,6 +135,16 @@ export default function RolesPage() {
         title: `Đã xóa vai trò “${role.name}”.`,
       });
       await loadList(page, limit);
+    } catch (err) {
+      // M06-08 Step 3 (G-07 B): map the Last-Super-Admin code to the
+      // API message (error toast). Only this exact code gets the toast —
+      // a generic 403 FORBIDDEN must never be shown as a Super Admin
+      // message. Rethrow so the delete dialog keeps its existing
+      // behavior (stays open and shows the API message itself).
+      if (err instanceof ApiError && err.code === "LAST_SUPER_ADMIN_ROLE") {
+        showToast({ kind: "error", title: err.message });
+      }
+      throw err;
     } finally {
       setDeleting(false);
     }
