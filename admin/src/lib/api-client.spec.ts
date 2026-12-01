@@ -169,4 +169,42 @@ describe("createApiClient", () => {
       '"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"',
     );
   });
+
+  it("keeps retryAfter from a 429 envelope on ApiError (M06-07 Step 3)", async () => {
+    fetchMock.mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          statusCode: 429,
+          message: "Bạn thao tác quá nhanh, vui lòng thử lại sau.",
+          error: "RATE_LIMITED",
+          retryAfter: 60,
+        }),
+        { status: 429, headers: { "Content-Type": "application/json" } },
+      ),
+    );
+    const client = createApiClient({ baseUrl: "http://localhost:3002" });
+    await expect(client.get("/api/v1/audit-logs")).rejects.toMatchObject({
+      status: 429,
+      code: "RATE_LIMITED",
+      retryAfter: 60,
+    });
+  });
+
+  it("retryAfter is undefined when the error body has none", async () => {
+    fetchMock.mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          statusCode: 500,
+          message: "Đã xảy ra lỗi hệ thống. Vui lòng thử lại sau.",
+          error: "INTERNAL_ERROR",
+        }),
+        { status: 500, headers: { "Content-Type": "application/json" } },
+      ),
+    );
+    const client = createApiClient({ baseUrl: "http://localhost:3002" });
+    await expect(client.get("/api/v1/audit-logs")).rejects.toMatchObject({
+      status: 500,
+      retryAfter: undefined,
+    });
+  });
 });

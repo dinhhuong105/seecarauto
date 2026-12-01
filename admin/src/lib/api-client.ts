@@ -20,18 +20,27 @@ export class ApiError extends Error {
   readonly status: number;
   readonly code: string;
   readonly details?: ApiErrorDetail[];
+  /**
+   * Seconds to wait before retrying, when the error body carries it
+   * (M06-07 Step 3: 429 RATE_LIMITED and 503 SERVICE_UNAVAILABLE
+   * carry `retryAfter` in the body AND the `Retry-After` header —
+   * Error Catalog §9/§10. Absent for every other error.
+   */
+  readonly retryAfter?: number;
 
   constructor(
     status: number,
     code: string,
     message: string,
     details?: ApiErrorDetail[],
+    retryAfter?: number,
   ) {
     super(message);
     this.name = "ApiError";
     this.status = status;
     this.code = code;
     this.details = details;
+    this.retryAfter = retryAfter;
   }
 }
 
@@ -103,7 +112,12 @@ function toApiError(status: number, body: unknown): ApiError {
     const details = Array.isArray(envelope.details)
       ? (envelope.details as ApiErrorDetail[])
       : undefined;
-    return new ApiError(status, code, message, details);
+    const retryAfter =
+      typeof envelope.retryAfter === "number" &&
+      Number.isFinite(envelope.retryAfter)
+        ? envelope.retryAfter
+        : undefined;
+    return new ApiError(status, code, message, details, retryAfter);
   }
   return new ApiError(
     status,
