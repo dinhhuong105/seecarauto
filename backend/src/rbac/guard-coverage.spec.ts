@@ -4,7 +4,7 @@
 // Rev 04: FIX-08 single structure binding discovery to the scan set).
 //
 // Unit spec, no HTTP/DB/Redis. It enumerates every route handler of the
-// seven production controllers, mirrors exactly how PermissionsGuard reads
+// eight production controllers, mirrors exactly how PermissionsGuard reads
 // metadata (Reflector.getAllAndOverride on [handler, class], guards merged
 // class + handler), and classifies each handler into exactly one approved
 // group against docs/api/openapi.yaml (parsed at runtime, never hard-coded):
@@ -50,6 +50,7 @@ import {
   ProductsController,
 } from "../products/products.controller";
 import { PublicRateLimitGuard } from "../products/public-rate-limit.guard";
+import { AuditLogsController } from "./audit-logs.controller";
 import { PermissionsGuard } from "./permissions.guard";
 import { RequirePermission } from "./require-permission.decorator";
 import { RBAC_REQUIRED_PERMISSION_KEY } from "./require-permission.decorator";
@@ -135,6 +136,13 @@ const SCANNED_CONTROLLERS: readonly ScannedController[] = [
     controller: ProductsController,
     file: "products/products.controller.ts",
     name: "ProductsController",
+  },
+  {
+    // M06-07 Step 2: the audit-log read endpoint (12th RBAC endpoint,
+    // RB-15) — 1 handler, GET /audit-logs, permission audit.view.
+    controller: AuditLogsController,
+    file: "rbac/audit-logs.controller.ts",
+    name: "AuditLogsController",
   },
   {
     controller: RolesController,
@@ -264,8 +272,9 @@ const APPROVED_PUBLIC_ALLOWLIST = new Set([
 const EXPECTED_PUBLIC_ALLOWLIST_SIZE = 35;
 
 // Expected handler count (brief §2.2, counted from code):
-// App 2 + Auth 4 + Roles 6 + Catalog 1 + Users 4 + Products 7.
-const EXPECTED_HANDLER_COUNT = 24;
+// App 2 + Auth 4 + Roles 6 + Catalog 1 + Users 4 + Products 7 +
+// AuditLogs 1 (M06-07 Step 2).
+const EXPECTED_HANDLER_COUNT = 25;
 const EXPECTED_CATALOG_SIZE = 39;
 
 const METHOD_NAMES: Record<number, HttpMethod | undefined> = {
@@ -676,13 +685,17 @@ describe("guard coverage (M06-05, AC-05)", () => {
     scanController(entry.controller as unknown as ControllerClass),
   );
 
-  it("finds exactly the 6 production controller files (glob completeness)", () => {
+  it("finds exactly the 7 production controller files (glob completeness)", () => {
     const srcDir = path.resolve(__dirname, "..");
     const files = findControllerFiles(srcDir);
     // Step 3: 6 files but 7 entries — AdminProductsController and
     // ProductsController share products/products.controller.ts, so the
     // file count is the size of the DISTINCT file set, not the entry
-    // count (the old assertion would FAIL here by design).
+    // count (the old assertion would FAIL here by design). M06-07 Step
+    // 2 adds a 7th file (rbac/audit-logs.controller.ts) and an 8th
+    // entry; the assertions below derive both numbers from
+    // SCANNED_CONTROLLERS, so they stay correct as controllers are
+    // added.
     expect(files).toHaveLength(
       new Set(SCANNED_CONTROLLERS.map((entry) => entry.file)).size,
     );
@@ -694,7 +707,7 @@ describe("guard coverage (M06-05, AC-05)", () => {
     }
   });
 
-  it("scans exactly 24 handlers (App 2 + Auth 4 + Roles 6 + Catalog 1 + Users 4 + Products 7)", () => {
+  it("scans exactly 25 handlers (App 2 + Auth 4 + Roles 6 + Catalog 1 + Users 4 + Products 7 + AuditLogs 1)", () => {
     expect(handlers).toHaveLength(EXPECTED_HANDLER_COUNT);
   });
 
@@ -706,7 +719,7 @@ describe("guard coverage (M06-05, AC-05)", () => {
     const violations = results.filter((entry) => !entry.result.ok);
     expect(violations).toEqual([]);
     const groups = results.map((entry) => entry.result.group);
-    expect(groups.filter((group) => group === "b-permission")).toHaveLength(16);
+    expect(groups.filter((group) => group === "b-permission")).toHaveLength(17);
     expect(groups.filter((group) => group === "a-public")).toHaveLength(4);
     expect(groups.filter((group) => group === "c-jwt-only")).toHaveLength(2);
     expect(groups.filter((group) => group === "system")).toHaveLength(2);
@@ -751,7 +764,7 @@ describe("guard coverage (M06-05, AC-05)", () => {
     expect(missing).toEqual([]);
   });
 
-  it("discovers exactly the 7 production @Controller classes (FIX-05/FIX-06/FIX-07/FIX-08)", () => {
+  it("discovers exactly the 8 production @Controller classes (FIX-05/FIX-06/FIX-07/FIX-08)", () => {
     const srcDir = path.resolve(__dirname, "..");
     // FIX-08: the identities compared here are derived from the SAME
     // single SCANNED_CONTROLLERS structure that feeds scanController(),
