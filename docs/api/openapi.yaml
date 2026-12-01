@@ -5251,7 +5251,7 @@ paths:
           schema: { type: string, format: uuid }
         - name: entityType
           in: query
-          description: '"users" trả 4 sự kiện auth (D-09), khác với USER (7 action RBAC + 3 action product qua helper)'
+          description: '"users" trả 4 sự kiện auth (D-09), khác USER (3 action: user.roles_assigned, user.roles_removed, user.permissions_updated) và PRODUCT (3 action: product.created, product.updated, product.deleted)'
           schema: { type: string, enum: [ROLE, ORDER, FITMENT, PRODUCT, CATEGORY, BRAND, VEHICLE, ARTICLE, USER, users] }
         - name: entityId
           in: query
