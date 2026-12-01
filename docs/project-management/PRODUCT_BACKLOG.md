@@ -183,7 +183,7 @@ chưa chốt nhưng không chặn thiết kế).
 | M06-05 | RBAC middleware (backend enforcement) | Backend kiểm tra mọi request (FR-086 — frontend chỉ ẩn nút); hiệu lực sau khi invalidate cache (FR-081) | Critical | M02-06, M06-03 | DONE — Step 5 DONE 30/11/2026 ~23:17 (AC-13/AC-14 Đạt, đối chiếu 561/561 assertions 0 mismatch; brief-record d762c40) |
 | M06-06 | Admin dashboard | Dashboard số liệu thật (FR-075); shortcut (FR-076); hiển thị theo quyền, trường không được xem → null (FR-077) | High | M06-05; M01-05 | BACKLOG |
 | M06-07 | Audit log | Log thay đổi phân quyền (FR-084) + thao tác quản trị | High | M02-01, M06-05 | DONE — Step 4 ACCEPTED 01/12/2026 ~12:59 (báo cáo tổng hợp; Steps 0–3 ACCEPTED: Step 0 7043b73, Step 1 Revision e400db9, Step 2 4359377, Step 3 83a387b; battery: unit 298, enforcement 66, products 37, regression 135, swagger 18, admin 245, full e2e 436; crosscheck 154/154) |
-| M06-08 | Last-Super-Admin guard | Không cho Super Admin cuối cùng tự khóa mình (FR-085) | High | M06-02, M06-05 | BACKLOG |
+| M06-08 | Last-Super-Admin guard | Không cho Super Admin cuối cùng tự khóa mình (FR-085) | High | M06-02, M06-05 | DONE — Step 4 ACCEPTED 01/12/2026 ~15:57 (báo cáo tổng hợp, không commit nội dung Step 4; Steps 0–3 ACCEPTED: Step 0 brief-record 94cab0a, Step 1 Revision 18758ca, Step 2 Revision 0fa2516, Step 3 Admin UI f8284fd); release gate M06-02 GAP-02 + M06-04 GAP-05 thỏa mãn theo AC-11 khi đóng task được xác nhận; delete/deactivate tài khoản vẫn chưa có endpoint (M06-01) |
 | M06-09 | Admin UI (navigation/menu by permission) | Sidebar/navigation theo M01-05; menu hiện/ẩn theo permission; trạng thái loading/empty/error/forbidden | High | M01-05, M06-05 | BACKLOG |
 
 ## 9. M07 — CMS & AI SEO (tuần 12–15) — BACKLOG 9/10, BLOCKED 1/10

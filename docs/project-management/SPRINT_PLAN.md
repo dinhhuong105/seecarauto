@@ -135,7 +135,7 @@ Kế hoạch Sprint cho roadmap 16–20 tuần. Nguồn: `MASTER_ROADMAP.md` +
 | --- | --- |
 | Mục tiêu | Admin vận hành được (dashboard + RBAC đầy đủ); bài viết + SEO gợi ý chạy; SSR bắt đầu (M08 mở đầu tuần 14 theo roadmap) |
 | Task | M06-04, M06-05, M06-06, M06-07, M06-08, M06-09, M07-02, M07-03, M07-04, M08-01 (10 task) |
-| Trạng thái task | Đủ điều kiện: cả 10 task (dependency M06-02/03, M02-06, M07-01 đã DONE ở Sprint trước). DONE: M06-04 (29/11/2026, closure 5031f8d), M06-05 (30/11/2026, Step 5 DONE ~23:17, brief-record d762c40), M06-07 (01/12/2026, Step 4 ACCEPTED ~12:59, brief-record SHA trong git log). |
+| Trạng thái task | Đủ điều kiện: cả 10 task (dependency M06-02/03, M02-06, M07-01 đã DONE ở Sprint trước). DONE: M06-04 (29/11/2026, closure 5031f8d), M06-05 (30/11/2026, Step 5 DONE ~23:17, brief-record d762c40), M06-07 (01/12/2026, Step 4 ACCEPTED ~12:59, brief-record SHA trong git log), M06-08 (01/12/2026, Step 4 ACCEPTED ~15:57, brief-record SHA trong git log). |
 | Deliverables | user_roles/user_permissions; RBAC middleware; admin dashboard; audit log; last-Super-Admin guard; admin UI; trang bài viết; slug + redirect; AI SEO Layer 1 Rule Engine; SSR/SSG |
 | Điều kiện hoàn thành | Menu admin hiện/ẩn đúng quyền; dashboard số liệu thật; rule engine sinh được gợi ý SEO; trang danh mục/sản phẩm render SSR |
 | Dependency | Sprint 6 DONE (M06-02/03, M07-01); M02-06 (RBAC nền) |
