@@ -105,6 +105,10 @@ components:
         retryAfter:
           type: integer
           description: Số giây cần chờ (chỉ cho 423 ACCOUNT_LOCKED và 429 RATE_LIMITED)
+        suggestedSlug:
+          type: string
+          description: Slug gợi ý khi SLUG_DUPLICATE (chỉ có khi slug gửi tường minh bị trùng — M03-02 GAP-03 A)
+          example: dong-co-2
     ErrorDetail:
       type: object
       required: [field, code, message]
@@ -151,6 +155,16 @@ components:
         slug:
           type: string
           example: aisin
+        logoUrl:
+          type: ["string", "null"]
+          format: uri
+          example: https://cdn.seecarauto.vn/brands/aisin.png
+        description:
+          type: ["string", "null"]
+          example: Thương hiệu phụ tùng Nhật Bản
+        isVisible:
+          type: boolean
+          example: true
     CategorySummary:
       type: object
       required: [id, name, slug]
@@ -184,6 +198,28 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/CategoryTree'
+    AdminCategorySummary:
+      type: object
+      required: [id, name, slug, parentId, displayOrder, isVisible]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+          example: Động cơ
+        slug:
+          type: string
+          example: engine
+        parentId:
+          type: ["string", "null"]
+          format: uuid
+        displayOrder:
+          type: integer
+          example: 1
+        isVisible:
+          type: boolean
+          example: true
     ProductIdentifier:
       type: object
       required: [id, productId, identifierType, identifierValue, normalizedValue, issuingMakeId, issuingBrandId, isPrimary]
@@ -1652,6 +1688,7 @@ paths:
       operationId: listCategories
       tags: [Categories]
       summary: Cây danh mục (chỉ danh mục hiển thị)
+      description: "Cây danh mục nhiều cấp, chỉ danh mục hiển thị. Không có meta — cây không phân trang theo thiết kế (API_SPEC §13, GAP-07 A). Thứ tự anh em: displayOrder ASC → name ASC → id ASC; cha ẩn thì ẩn cả cây con."
       x-required-permission: null
       security: []
       responses:
@@ -1666,6 +1703,24 @@ paths:
                   data:
                     type: array
                     items: { $ref: '#/components/schemas/CategoryTree' }
+        '429':
+          description: Vượt rate limit public (kèm header Retry-After)
+          headers:
+            Retry-After:
+              description: Số giây nên chờ trước khi thử lại
+              schema: { type: string, example: "60" }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '503':
+          description: Dependency tạm thời không khả dụng (kèm header Retry-After)
+          headers:
+            Retry-After:
+              description: Số giây nên chờ trước khi thử lại (mặc định 5)
+              schema: { type: string, example: "5" }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
     post:
       operationId: createCategory
       tags: [Categories]
@@ -1680,7 +1735,7 @@ paths:
               type: object
               required: [name]
               properties:
-                name: { type: string, minLength: 1 }
+                name: { type: string, minLength: 1, maxLength: 255 }
                 slug: { type: string, pattern: '^[a-z0-9]+(?:-[a-z0-9]+)*$' }
                 parentId: { type: ["string", "null"], format: uuid }
                 displayOrder: { type: integer, minimum: 0, default: 0 }
@@ -1715,6 +1770,24 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
+        '429':
+          description: Vượt rate limit admin (kèm header Retry-After)
+          headers:
+            Retry-After:
+              description: Số giây nên chờ trước khi thử lại
+              schema: { type: string, example: "60" }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '503':
+          description: Không xác minh được quyền / lỗi tạm thời (kèm header Retry-After)
+          headers:
+            Retry-After:
+              description: Số giây nên chờ trước khi thử lại (mặc định 5)
+              schema: { type: string, example: "5" }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
   /categories/{slug}:
     patch:
       operationId: updateCategory
@@ -1735,7 +1808,7 @@ paths:
             schema:
               type: object
               properties:
-                name: { type: string, minLength: 1 }
+                name: { type: string, minLength: 1, maxLength: 255 }
                 slug: { type: string, pattern: '^[a-z0-9]+(?:-[a-z0-9]+)*$' }
                 parentId: { type: ["string", "null"], format: uuid }
                 displayOrder: { type: integer, minimum: 0 }
@@ -1775,13 +1848,29 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
+        '429':
+          description: Vượt rate limit admin (kèm header Retry-After)
+          headers:
+            Retry-After:
+              description: Số giây nên chờ trước khi thử lại
+              schema: { type: string, example: "60" }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '503':
+          description: Không xác minh được quyền / lỗi tạm thời (kèm header Retry-After)
+          headers:
+            Retry-After:
+              description: Số giây nên chờ trước khi thử lại (mặc định 5)
+              schema: { type: string, example: "5" }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
     delete:
       operationId: deleteCategory
       tags: [Categories]
-      summary: Xóa danh mục (admin) — chặn khi còn sản phẩm
+      summary: Xóa danh mục (admin) — RESTRICT khi còn tham chiếu
       x-required-permission: categories.delete
-      x-status: provisional
-      x-blocked-by: PD-05 (quy tắc xóa khi còn dữ liệu liên quan do Henry chốt — xem API_SPEC mục 21)
       security: [{ AdminAuth: [] }]
       parameters:
         - name: slug
@@ -1808,7 +1897,25 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
         '409':
-          description: Danh mục còn sản phẩm
+          description: Danh mục còn tham chiếu (sản phẩm chính/phụ, danh mục con)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '429':
+          description: Vượt rate limit admin (kèm header Retry-After)
+          headers:
+            Retry-After:
+              description: Số giây nên chờ trước khi thử lại
+              schema: { type: string, example: "60" }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '503':
+          description: Không xác minh được quyền / lỗi tạm thời (kèm header Retry-After)
+          headers:
+            Retry-After:
+              description: Số giây nên chờ trước khi thử lại (mặc định 5)
+              schema: { type: string, example: "5" }
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
@@ -1832,6 +1939,24 @@ paths:
                   data: { $ref: '#/components/schemas/CategoryTree' }
         '404':
           description: Danh mục không tồn tại hoặc đã ẩn
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '429':
+          description: Vượt rate limit public (kèm header Retry-After)
+          headers:
+            Retry-After:
+              description: Số giây nên chờ trước khi thử lại
+              schema: { type: string, example: "60" }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '503':
+          description: Dependency tạm thời không khả dụng (kèm header Retry-After)
+          headers:
+            Retry-After:
+              description: Số giây nên chờ trước khi thử lại (mặc định 5)
+              schema: { type: string, example: "5" }
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
@@ -1882,6 +2007,91 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
+        '429':
+          description: Vượt rate limit public (kèm header Retry-After)
+          headers:
+            Retry-After:
+              description: Số giây nên chờ trước khi thử lại
+              schema: { type: string, example: "60" }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '503':
+          description: Dependency tạm thời không khả dụng (kèm header Retry-After)
+          headers:
+            Retry-After:
+              description: Số giây nên chờ trước khi thử lại (mặc định 5)
+              schema: { type: string, example: "5" }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+  /admin/categories:
+    get:
+      operationId: listAdminCategories
+      tags: [Categories]
+      summary: Danh sách danh mục (admin, kèm đã ẩn)
+      description: Flat list (không cây), kể cả danh mục đã ẩn. Phân trang + meta; lọc isVisible/parentId/q; sắp xếp displayOrder ASC → name ASC → id ASC.
+      x-required-permission: categories.view
+      security: [{ AdminAuth: [] }]
+      parameters:
+        - name: isVisible
+          in: query
+          schema: { type: boolean }
+        - name: parentId
+          in: query
+          schema: { type: string, format: uuid }
+        - name: q
+          in: query
+          schema: { type: string }
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/LimitParam'
+      responses:
+        '200':
+          description: Danh sách danh mục
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/AdminCategorySummary' }
+                  meta: { $ref: '#/components/schemas/PaginationMeta' }
+        '400':
+          description: Input không hợp lệ
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '401':
+          description: Chưa đăng nhập
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '403':
+          description: Không có quyền categories.view
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '429':
+          description: Vượt rate limit admin (kèm header Retry-After)
+          headers:
+            Retry-After:
+              description: Số giây nên chờ trước khi thử lại
+              schema: { type: string, example: "60" }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '503':
+          description: Không xác minh được quyền / lỗi tạm thời (kèm header Retry-After)
+          headers:
+            Retry-After:
+              description: Số giây nên chờ trước khi thử lại (mặc định 5)
+              schema: { type: string, example: "5" }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
   /brands:
     get:
       operationId: listBrands
@@ -1905,6 +2115,24 @@ paths:
                     type: array
                     items: { $ref: '#/components/schemas/BrandSummary' }
                   meta: { $ref: '#/components/schemas/PaginationMeta' }
+        '429':
+          description: Vượt rate limit public (kèm header Retry-After)
+          headers:
+            Retry-After:
+              description: Số giây nên chờ trước khi thử lại
+              schema: { type: string, example: "60" }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '503':
+          description: Dependency tạm thời không khả dụng (kèm header Retry-After)
+          headers:
+            Retry-After:
+              description: Số giây nên chờ trước khi thử lại (mặc định 5)
+              schema: { type: string, example: "5" }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
     post:
       operationId: createBrand
       tags: [Brands]
@@ -1919,9 +2147,9 @@ paths:
               type: object
               required: [name]
               properties:
-                name: { type: string, minLength: 1 }
+                name: { type: string, minLength: 1, maxLength: 255 }
                 slug: { type: string, pattern: '^[a-z0-9]+(?:-[a-z0-9]+)*$' }
-                logoUrl: { type: ["string", "null"], format: uri }
+                logoUrl: { type: ["string", "null"], format: uri, maxLength: 1024 }
                 description: { type: ["string", "null"] }
                 isVisible: { type: boolean, default: true }
       responses:
@@ -1954,6 +2182,24 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
+        '429':
+          description: Vượt rate limit admin (kèm header Retry-After)
+          headers:
+            Retry-After:
+              description: Số giây nên chờ trước khi thử lại
+              schema: { type: string, example: "60" }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '503':
+          description: Không xác minh được quyền / lỗi tạm thời (kèm header Retry-After)
+          headers:
+            Retry-After:
+              description: Số giây nên chờ trước khi thử lại (mặc định 5)
+              schema: { type: string, example: "5" }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
   /brands/{slug}:
     patch:
       operationId: updateBrand
@@ -1974,9 +2220,9 @@ paths:
             schema:
               type: object
               properties:
-                name: { type: string, minLength: 1 }
+                name: { type: string, minLength: 1, maxLength: 255 }
                 slug: { type: string, pattern: '^[a-z0-9]+(?:-[a-z0-9]+)*$' }
-                logoUrl: { type: ["string", "null"], format: uri }
+                logoUrl: { type: ["string", "null"], format: uri, maxLength: 1024 }
                 description: { type: ["string", "null"] }
                 isVisible: { type: boolean }
       responses:
@@ -2014,13 +2260,29 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
+        '429':
+          description: Vượt rate limit admin (kèm header Retry-After)
+          headers:
+            Retry-After:
+              description: Số giây nên chờ trước khi thử lại
+              schema: { type: string, example: "60" }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '503':
+          description: Không xác minh được quyền / lỗi tạm thời (kèm header Retry-After)
+          headers:
+            Retry-After:
+              description: Số giây nên chờ trước khi thử lại (mặc định 5)
+              schema: { type: string, example: "5" }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
     delete:
       operationId: deleteBrand
       tags: [Brands]
-      summary: Xóa thương hiệu (admin) — chặn khi còn sản phẩm
+      summary: Xóa thương hiệu (admin) — RESTRICT khi còn tham chiếu
       x-required-permission: brands.delete
-      x-status: provisional
-      x-blocked-by: PD-05 (quy tắc xóa khi còn dữ liệu liên quan do Henry chốt — xem API_SPEC mục 21)
       security: [{ AdminAuth: [] }]
       parameters:
         - name: slug
@@ -2047,7 +2309,25 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
         '409':
-          description: Thương hiệu còn sản phẩm
+          description: Thương hiệu còn tham chiếu (sản phẩm, kể cả issuer MPN)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '429':
+          description: Vượt rate limit admin (kèm header Retry-After)
+          headers:
+            Retry-After:
+              description: Số giây nên chờ trước khi thử lại
+              schema: { type: string, example: "60" }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '503':
+          description: Không xác minh được quyền / lỗi tạm thời (kèm header Retry-After)
+          headers:
+            Retry-After:
+              description: Số giây nên chờ trước khi thử lại (mặc định 5)
+              schema: { type: string, example: "5" }
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
@@ -2073,6 +2353,24 @@ paths:
                   data: { $ref: '#/components/schemas/BrandSummary' }
         '404':
           description: Thương hiệu không tồn tại hoặc đã ẩn
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '429':
+          description: Vượt rate limit public (kèm header Retry-After)
+          headers:
+            Retry-After:
+              description: Số giây nên chờ trước khi thử lại
+              schema: { type: string, example: "60" }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '503':
+          description: Dependency tạm thời không khả dụng (kèm header Retry-After)
+          headers:
+            Retry-After:
+              description: Số giây nên chờ trước khi thử lại (mặc định 5)
+              schema: { type: string, example: "5" }
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
@@ -2123,6 +2421,88 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
+        '429':
+          description: Vượt rate limit public (kèm header Retry-After)
+          headers:
+            Retry-After:
+              description: Số giây nên chờ trước khi thử lại
+              schema: { type: string, example: "60" }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '503':
+          description: Dependency tạm thời không khả dụng (kèm header Retry-After)
+          headers:
+            Retry-After:
+              description: Số giây nên chờ trước khi thử lại (mặc định 5)
+              schema: { type: string, example: "5" }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+  /admin/brands:
+    get:
+      operationId: listAdminBrands
+      tags: [Brands]
+      summary: Danh sách thương hiệu (admin, kèm đã ẩn)
+      description: Flat list, kể cả thương hiệu đã ẩn. Phân trang + meta; lọc isVisible/q; sắp xếp name ASC → id ASC.
+      x-required-permission: brands.view
+      security: [{ AdminAuth: [] }]
+      parameters:
+        - name: isVisible
+          in: query
+          schema: { type: boolean }
+        - name: q
+          in: query
+          schema: { type: string }
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/LimitParam'
+      responses:
+        '200':
+          description: Danh sách thương hiệu
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/BrandSummary' }
+                  meta: { $ref: '#/components/schemas/PaginationMeta' }
+        '400':
+          description: Input không hợp lệ
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '401':
+          description: Chưa đăng nhập
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '403':
+          description: Không có quyền brands.view
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '429':
+          description: Vượt rate limit admin (kèm header Retry-After)
+          headers:
+            Retry-After:
+              description: Số giây nên chờ trước khi thử lại
+              schema: { type: string, example: "60" }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '503':
+          description: Không xác minh được quyền / lỗi tạm thời (kèm header Retry-After)
+          headers:
+            Retry-After:
+              description: Số giây nên chờ trước khi thử lại (mặc định 5)
+              schema: { type: string, example: "5" }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
   /vehicles/makes:
     get:
       operationId: listVehicleMakes
