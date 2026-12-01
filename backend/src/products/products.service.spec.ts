@@ -5,7 +5,7 @@ import type { PrismaService } from "../prisma/prisma.service";
 import type { QueueRegistryService } from "../queue/queue.service";
 import type { RbacAuditService } from "../rbac/audit.service";
 import { ProductsException } from "./products.errors";
-import { ProductsService, slugifyProductName } from "./products.service";
+import { ProductsService } from "./products.service";
 import { priceDecimalToVnd } from "./products.mapper";
 
 // ProductsService unit tests (M03-01, Stage 2 B2).
@@ -46,7 +46,14 @@ function productRow(overrides: Record<string, unknown> = {}) {
     createdAt: new Date("2026-11-29T00:00:00.000Z"),
     updatedAt: new Date("2026-11-29T00:00:00.000Z"),
     deletedAt: null,
-    brand: { id: BRAND_ID, name: "Aisin", slug: "aisin" },
+    brand: {
+      id: BRAND_ID,
+      name: "Aisin",
+      slug: "aisin",
+      logoUrl: null,
+      description: null,
+      isVisible: true,
+    },
     category: { id: CATEGORY_ID, name: "Bơm nước", slug: "bom-nuoc" },
     images: [],
     identifiers: [],
@@ -132,20 +139,6 @@ function expectProductsError(
     response: { error: code },
   });
 }
-
-describe("slugifyProductName", () => {
-  it("lowercases, strips Vietnamese diacritics, joins with -", () => {
-    expect(slugifyProductName("Bơm nước làm mát")).toBe("bom-nuoc-lam-mat");
-    expect(slugifyProductName("Đèn pha LED")).toBe("den-pha-led");
-    expect(slugifyProductName("Cảm biến ô-xy!!!")).toBe("cam-bien-o-xy");
-    expect(slugifyProductName("  Lọc   dầu  ")).toBe("loc-dau");
-  });
-
-  it("returns empty string when the name has no letter or digit", () => {
-    expect(slugifyProductName("!!!")).toBe("");
-    expect(slugifyProductName("   ")).toBe("");
-  });
-});
 
 describe("priceDecimalToVnd", () => {
   it("converts an integer Decimal to a number", () => {

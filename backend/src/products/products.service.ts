@@ -2,6 +2,13 @@ import { Injectable, Logger } from "@nestjs/common";
 import { createHash } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { normalizeSearchCode } from "../search/search-document";
+import {
+  candidateSlug,
+  isSlugUniqueViolation,
+  MAX_SLUG_ATTEMPTS,
+  slugifyName,
+  uniqueViolationTargets,
+} from "../common/slug.util";
 import { CacheService } from "../redis/cache.service";
 import { resolveCacheTtl } from "../redis/cache-ttl.config";
 import { buildCacheKey } from "../redis/cache-key";
@@ -60,7 +67,6 @@ import type { ListAdminProductsQueryDto } from "./dto/list-admin-products-query.
 const DEFAULT_PAGE = 1;
 const DEFAULT_LIMIT = 20;
 const MAX_LIMIT = 100;
-const MAX_SLUG_ATTEMPTS = 10;
 const MAX_INVALIDATION_ATTEMPTS = 3;
 
 const PRODUCT_DETAIL_INCLUDE: Prisma.ProductInclude = {
@@ -115,25 +121,6 @@ export interface MutationResult {
   searchEnqueued: boolean;
 }
 
-/**
- * Slug from a product name (GAP-06): NFD decomposition strips combining
- * marks (ơ -> o, ư -> u, ...), đ/Đ are not decomposable so they are
- * replaced explicitly, then lowercase + non-alphanumerics become `-`.
- * Returns "" when the name has no ASCII letter or digit (the service
- * rejects that with 400 — a product needs a usable slug).
- */
-export function slugifyProductName(name: string): string {
-  const ascii = name
-    .normalize("NFD")
-    .replace(/[̀-ͯ]/g, "")
-    .replace(/đ/g, "d")
-    .replace(/Đ/g, "D");
-  return ascii
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "");
-}
-
 function clampPagination(
   pageInput?: number,
   limitInput?: number,
@@ -172,21 +159,6 @@ function assertUuidField(value: string, field: string): void {
       { field, code: "INVALID_FORMAT", message: `${field} phải là UUID.` },
     ]);
   }
-}
-
-function p2002Targets(error: unknown): string[] | null {
-  if (
-    error instanceof Prisma.PrismaClientKnownRequestError &&
-    error.code === "P2002"
-  ) {
-    const target = (error.meta as { target?: unknown } | undefined)?.target;
-    if (Array.isArray(target)) return target.map(String);
-  }
-  return null;
-}
-
-function isUniqueViolation(error: unknown): boolean {
-  return p2002Targets(error) !== null;
 }
 
 /**
@@ -311,7 +283,7 @@ export class ProductsService {
     actorId: string,
   ): Promise<MutationResult> {
     assertUuidField(actorId, "actorId");
-    const baseSlug = slugifyProductName(input.name);
+    const baseSlug = slugifyName(input.name);
     if (baseSlug === "") {
       throw ProductsException.validationError([
         {
@@ -331,7 +303,7 @@ export class ProductsService {
 
     let created: ProductDetailRow | null = null;
     for (let attempt = 0; attempt < MAX_SLUG_ATTEMPTS; attempt++) {
-      const slug = attempt === 0 ? baseSlug : `${baseSlug}-${attempt + 1}`;
+      const slug = candidateSlug(baseSlug, attempt);
       try {
         created = await this.prisma.$transaction(async (tx) => {
           const category = await tx.category.findUnique({
@@ -462,7 +434,7 @@ export class ProductsService {
         break;
       } catch (error) {
         if (error instanceof ProductsException) throw error;
-        const targets = p2002Targets(error);
+        const targets = uniqueViolationTargets(error);
         if (targets !== null && targets.includes("slug")) {
           // Slug race — retry with the next suffix.
           continue;
@@ -747,7 +719,7 @@ export class ProductsService {
       });
     } catch (error) {
       if (error instanceof ProductsException) throw error;
-      if (isUniqueViolation(error)) {
+      if (isSlugUniqueViolation(error)) {
         // Only slug is unique among the updatable fields, and the slug
         // never changes here — a P2002 here means a data race, not a
         // client error.

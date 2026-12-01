@@ -31,6 +31,9 @@ import { PublicRateLimitGuard } from "./public-rate-limit.guard";
   ],
   controllers: [AdminProductsController, ProductsController],
   providers: [ProductsService, PublicRateLimitGuard],
-  exports: [ProductsService],
+  // PublicRateLimitGuard is exported so later public endpoints
+  // (M03-02 categories/brands) reuse the same 100/min/IP guard
+  // instead of duplicating it.
+  exports: [ProductsService, PublicRateLimitGuard],
 })
 export class ProductsModule {}

@@ -41,6 +41,9 @@ export interface BrandSummaryView {
   id: string;
   name: string;
   slug: string;
+  logoUrl: string | null;
+  description: string | null;
+  isVisible: boolean;
 }
 
 export interface CategorySummaryView {
@@ -142,12 +145,24 @@ export function priceDecimalToVnd(price: Prisma.Decimal): number {
   return value;
 }
 
+// M03-02 GAP-06 A: BrandSummary carries logoUrl/description/isVisible
+// (OpenAPI BrandSummary) — also when embedded in product responses.
 function toBrandSummary(brand: {
   id: string;
   name: string;
   slug: string;
+  logoUrl: string | null;
+  description: string | null;
+  isVisible: boolean;
 }): BrandSummaryView {
-  return { id: brand.id, name: brand.name, slug: brand.slug };
+  return {
+    id: brand.id,
+    name: brand.name,
+    slug: brand.slug,
+    logoUrl: brand.logoUrl,
+    description: brand.description,
+    isVisible: brand.isVisible,
+  };
 }
 
 function toCategorySummary(category: {

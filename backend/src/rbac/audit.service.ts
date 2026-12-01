@@ -11,10 +11,17 @@ import { RbacException, type RbacValidationDetail } from "./rbac.errors";
 // PRODUCT) — same helper, same rules, no refactor of the audit
 // architecture. The 7 RBAC actions and their behaviour are unchanged.
 //
+// M03-02 (GAP-08) extends it NARROWLY again with the 6 category/brand
+// actions (category.created / category.updated / category.deleted /
+// brand.created / brand.updated / brand.deleted, entityType CATEGORY /
+// BRAND) — same helper, same rules. The 7 RBAC + 3 product actions and
+// their behaviour are unchanged.
+//
 // Rules enforced here, in one place:
-// - Action must be one of the catalog actions (7 RBAC + 3 product);
-//   entityType must match the action's entity (role.* -> ROLE,
-//   user.* -> USER, product.* -> PRODUCT).
+// - Action must be one of the catalog actions (7 RBAC + 3 product +
+//   6 category/brand); entityType must match the action's entity
+//   (role.* -> ROLE, user.* -> USER, product.* -> PRODUCT,
+//   category.* -> CATEGORY, brand.* -> BRAND).
 // - actorId/entityId must be UUIDs (the AuditLog columns are UUID).
 // - before/after may only contain permission data (codes, granted flags,
 //   role names/ids) — any key that smells like a credential or secret
@@ -35,11 +42,18 @@ export const RBAC_AUDIT_ACTIONS = [
   "product.created",
   "product.updated",
   "product.deleted",
+  "category.created",
+  "category.updated",
+  "category.deleted",
+  "brand.created",
+  "brand.updated",
+  "brand.deleted",
 ] as const;
 
 export type RbacAuditAction = (typeof RBAC_AUDIT_ACTIONS)[number];
 
-export type RbacAuditEntityType = "ROLE" | "USER" | "PRODUCT";
+export type RbacAuditEntityType =
+  "ROLE" | "USER" | "PRODUCT" | "CATEGORY" | "BRAND";
 
 export interface RbacAuditInput {
   actorId: string;
@@ -126,7 +140,11 @@ export async function recordRbacAudit(
     ? "ROLE"
     : input.action.startsWith("product.")
       ? "PRODUCT"
-      : "USER";
+      : input.action.startsWith("category.")
+        ? "CATEGORY"
+        : input.action.startsWith("brand.")
+          ? "BRAND"
+          : "USER";
   if (input.entityType !== expectedEntityType) {
     throw RbacException.validationError([
       {

@@ -3,6 +3,8 @@ import { ConfigModule } from "@nestjs/config";
 import { AppController } from "./app.controller";
 import { AppService } from "./app.service";
 import { AuthModule } from "./auth/auth.module";
+import { BrandsModule } from "./brands/brands.module";
+import { CategoriesModule } from "./categories/categories.module";
 import { PermissionsCatalogModule } from "./permissions-catalog/permissions-catalog.module";
 import { validateAuthEnv } from "./auth/auth.config";
 import { PrismaModule } from "./prisma/prisma.module";
@@ -49,6 +51,10 @@ import { validateSwaggerEnv } from "./swagger";
     UsersModule,
     // M03-01: Products endpoints (7 operations: 5 admin + 2 public).
     ProductsModule,
+    // M03-02: Categories + Brands endpoints (7 + 7 operations: 3 admin
+    // mutations + 1 admin list + 3 public each).
+    CategoriesModule,
+    BrandsModule,
   ],
   controllers: [AppController],
   providers: [AppService],

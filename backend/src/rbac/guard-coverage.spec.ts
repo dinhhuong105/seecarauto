@@ -4,7 +4,7 @@
 // Rev 04: FIX-08 single structure binding discovery to the scan set).
 //
 // Unit spec, no HTTP/DB/Redis. It enumerates every route handler of the
-// eight production controllers, mirrors exactly how PermissionsGuard reads
+// twelve production controllers, mirrors exactly how PermissionsGuard reads
 // metadata (Reflector.getAllAndOverride on [handler, class], guards merged
 // class + handler), and classifies each handler into exactly one approved
 // group against docs/api/openapi.yaml (parsed at runtime, never hard-coded):
@@ -26,7 +26,7 @@
 // A glob completeness check + a @Controller discovery scan (FIX-05,
 // refined by FIX-06 (file, name) identity and FIX-07 AST discovery,
 // bound to the scan set by FIX-08) +
-// a 24-handler tripwire catch controllers or handlers added without
+// a 39-handler tripwire catch controllers or handlers added without
 // updating this scan on purpose.
 
 import * as fs from "node:fs";
@@ -43,6 +43,14 @@ import {
 import { Reflector } from "@nestjs/core";
 import { AppController } from "../app.controller";
 import { AuthController } from "../auth/auth.controller";
+import {
+  AdminBrandsController,
+  BrandsController,
+} from "../brands/brands.controller";
+import {
+  AdminCategoriesController,
+  CategoriesController,
+} from "../categories/categories.controller";
 import { JwtAuthGuard } from "../auth/jwt-auth.guard";
 import { PermissionsCatalogController } from "../permissions-catalog/permissions-catalog.controller";
 import {
@@ -119,6 +127,29 @@ const SCANNED_CONTROLLERS: readonly ScannedController[] = [
     controller: AuthController,
     file: "auth/auth.controller.ts",
     name: "AuthController",
+  },
+  {
+    // M03-02 Step 2: two controllers in ONE file — the glob test
+    // counts distinct files (9), not entries (12); see the test below.
+    controller: AdminBrandsController,
+    file: "brands/brands.controller.ts",
+    name: "AdminBrandsController",
+  },
+  {
+    controller: BrandsController,
+    file: "brands/brands.controller.ts",
+    name: "BrandsController",
+  },
+  {
+    // M03-02 Step 2: two controllers in ONE file, same as brands.
+    controller: AdminCategoriesController,
+    file: "categories/categories.controller.ts",
+    name: "AdminCategoriesController",
+  },
+  {
+    controller: CategoriesController,
+    file: "categories/categories.controller.ts",
+    name: "CategoriesController",
   },
   {
     controller: PermissionsCatalogController,
@@ -273,8 +304,8 @@ const EXPECTED_PUBLIC_ALLOWLIST_SIZE = 35;
 
 // Expected handler count (brief §2.2, counted from code):
 // App 2 + Auth 4 + Roles 6 + Catalog 1 + Users 4 + Products 7 +
-// AuditLogs 1 (M06-07 Step 2).
-const EXPECTED_HANDLER_COUNT = 25;
+// AuditLogs 1 (M06-07 Step 2) + Categories 7 + Brands 7 (M03-02 Step 2).
+const EXPECTED_HANDLER_COUNT = 39;
 const EXPECTED_CATALOG_SIZE = 39;
 
 const METHOD_NAMES: Record<number, HttpMethod | undefined> = {
@@ -685,7 +716,7 @@ describe("guard coverage (M06-05, AC-05)", () => {
     scanController(entry.controller as unknown as ControllerClass),
   );
 
-  it("finds exactly the 7 production controller files (glob completeness)", () => {
+  it("finds exactly the 9 production controller files (glob completeness)", () => {
     const srcDir = path.resolve(__dirname, "..");
     const files = findControllerFiles(srcDir);
     // Step 3: 6 files but 7 entries — AdminProductsController and
@@ -693,9 +724,11 @@ describe("guard coverage (M06-05, AC-05)", () => {
     // file count is the size of the DISTINCT file set, not the entry
     // count (the old assertion would FAIL here by design). M06-07 Step
     // 2 adds a 7th file (rbac/audit-logs.controller.ts) and an 8th
-    // entry; the assertions below derive both numbers from
-    // SCANNED_CONTROLLERS, so they stay correct as controllers are
-    // added.
+    // entry; M03-02 Step 2 adds 2 more files
+    // (brands/brands.controller.ts, categories/categories.controller.ts)
+    // and 4 more entries — 9 files, 12 entries. The assertions below
+    // derive both numbers from SCANNED_CONTROLLERS, so they stay
+    // correct as controllers are added.
     expect(files).toHaveLength(
       new Set(SCANNED_CONTROLLERS.map((entry) => entry.file)).size,
     );
@@ -707,7 +740,7 @@ describe("guard coverage (M06-05, AC-05)", () => {
     }
   });
 
-  it("scans exactly 25 handlers (App 2 + Auth 4 + Roles 6 + Catalog 1 + Users 4 + Products 7 + AuditLogs 1)", () => {
+  it("scans exactly 39 handlers (App 2 + Auth 4 + Roles 6 + Catalog 1 + Users 4 + Products 7 + AuditLogs 1 + Categories 7 + Brands 7)", () => {
     expect(handlers).toHaveLength(EXPECTED_HANDLER_COUNT);
   });
 
@@ -719,8 +752,8 @@ describe("guard coverage (M06-05, AC-05)", () => {
     const violations = results.filter((entry) => !entry.result.ok);
     expect(violations).toEqual([]);
     const groups = results.map((entry) => entry.result.group);
-    expect(groups.filter((group) => group === "b-permission")).toHaveLength(17);
-    expect(groups.filter((group) => group === "a-public")).toHaveLength(4);
+    expect(groups.filter((group) => group === "b-permission")).toHaveLength(25);
+    expect(groups.filter((group) => group === "a-public")).toHaveLength(10);
     expect(groups.filter((group) => group === "c-jwt-only")).toHaveLength(2);
     expect(groups.filter((group) => group === "system")).toHaveLength(2);
   });
@@ -764,7 +797,7 @@ describe("guard coverage (M06-05, AC-05)", () => {
     expect(missing).toEqual([]);
   });
 
-  it("discovers exactly the 8 production @Controller classes (FIX-05/FIX-06/FIX-07/FIX-08)", () => {
+  it("discovers exactly the 12 production @Controller classes (FIX-05/FIX-06/FIX-07/FIX-08)", () => {
     const srcDir = path.resolve(__dirname, "..");
     // FIX-08: the identities compared here are derived from the SAME
     // single SCANNED_CONTROLLERS structure that feeds scanController(),

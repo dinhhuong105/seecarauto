@@ -360,6 +360,9 @@ describe("Products CRUD (e2e)", () => {
         id: brand.id,
         name: brand.name,
         slug: brand.slug,
+        logoUrl: null,
+        description: null,
+        isVisible: true,
       });
       expect(data.category).toEqual({
         id: category.id,
