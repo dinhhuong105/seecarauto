@@ -20,7 +20,11 @@ const OTHER_ID = "33333333-3333-4333-8333-333333333333";
 function makeTx(overrides: Record<string, unknown> = {}) {
   return {
     $queryRaw: jest.fn().mockResolvedValue([]),
-    user: { count: jest.fn().mockResolvedValue(0) },
+    user: {
+      count: jest.fn().mockResolvedValue(0),
+      // Default: the target account is active (FIX-S2-01 reads it).
+      findUnique: jest.fn().mockResolvedValue({ isActive: true }),
+    },
     userRole: { findFirst: jest.fn().mockResolvedValue(null) },
     ...overrides,
   } as unknown as Prisma.TransactionClient;
@@ -97,7 +101,10 @@ describe("isLastActiveSuperAdmin", () => {
   it("is true when the account holds the role and no other active holder exists", async () => {
     const tx = makeTx({
       userRole: { findFirst: jest.fn().mockResolvedValue({ roleId: ROLE_ID }) },
-      user: { count: jest.fn().mockResolvedValue(0) },
+      user: {
+        count: jest.fn().mockResolvedValue(0),
+        findUnique: jest.fn().mockResolvedValue({ isActive: true }),
+      },
     });
     await expect(isLastActiveSuperAdmin(tx, USER_ID)).resolves.toBe(true);
     expect(tx.user.count).toHaveBeenCalledWith(
@@ -110,9 +117,26 @@ describe("isLastActiveSuperAdmin", () => {
   it("is false when another active Super Admin exists", async () => {
     const tx = makeTx({
       userRole: { findFirst: jest.fn().mockResolvedValue({ roleId: ROLE_ID }) },
-      user: { count: jest.fn().mockResolvedValue(1) },
+      user: {
+        count: jest.fn().mockResolvedValue(1),
+        findUnique: jest.fn().mockResolvedValue({ isActive: true }),
+      },
     });
     await expect(isLastActiveSuperAdmin(tx, USER_ID)).resolves.toBe(false);
+  });
+
+  it("is false when the target account is INACTIVE, even as the sole holder (FIX-S2-01)", async () => {
+    const count = jest.fn().mockResolvedValue(0);
+    const tx = makeTx({
+      userRole: { findFirst: jest.fn().mockResolvedValue({ roleId: ROLE_ID }) },
+      user: {
+        count,
+        findUnique: jest.fn().mockResolvedValue({ isActive: false }),
+      },
+    });
+    await expect(isLastActiveSuperAdmin(tx, USER_ID)).resolves.toBe(false);
+    // An inactive target never reaches the remaining-count check.
+    expect(count).not.toHaveBeenCalled();
   });
 
   it("is false when the account holds no Super Admin role (and never counts)", async () => {
@@ -158,7 +182,10 @@ describe("assertNotLastSuperAdminRemoval", () => {
   it("throws 403 LAST_SUPER_ADMIN with the Catalog message verbatim", async () => {
     const tx = makeTx({
       userRole: { findFirst: jest.fn().mockResolvedValue({ roleId: ROLE_ID }) },
-      user: { count: jest.fn().mockResolvedValue(0) },
+      user: {
+        count: jest.fn().mockResolvedValue(0),
+        findUnique: jest.fn().mockResolvedValue({ isActive: true }),
+      },
     });
     const thrown = await assertNotLastSuperAdminRemoval(tx, USER_ID).catch(
       (e: unknown) => e,
@@ -176,7 +203,10 @@ describe("assertNotLastSuperAdminRemoval", () => {
   it("resolves when another active Super Admin remains", async () => {
     const tx = makeTx({
       userRole: { findFirst: jest.fn().mockResolvedValue({ roleId: ROLE_ID }) },
-      user: { count: jest.fn().mockResolvedValue(1) },
+      user: {
+        count: jest.fn().mockResolvedValue(1),
+        findUnique: jest.fn().mockResolvedValue({ isActive: true }),
+      },
     });
     await expect(
       assertNotLastSuperAdminRemoval(tx, USER_ID),

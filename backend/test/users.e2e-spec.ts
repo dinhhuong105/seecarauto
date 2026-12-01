@@ -1550,6 +1550,45 @@ describe("Users role assignment & permission exceptions (e2e)", () => {
       expect(await countActiveSa()).toBe(1);
     });
 
+    it("(b) FIX-S2-01: removing the role from the SOLE INACTIVE holder passes (204)", async () => {
+      const { token } = await fullAdmin();
+      const sa = await createSaRole(freshRoleName());
+      // The ONLY holder is inactive: it never counted as an active
+      // Super Admin (G-02 A), so removing the role must not block.
+      const inactive = await createSaHolder(freshUsername(), sa.id, false);
+      expect(await countActiveSa()).toBe(0);
+      const res = await req(
+        "delete",
+        `/users/${inactive.id}/roles/${sa.id}`,
+        token,
+      );
+      expect(res.status).toBe(204);
+      expect(
+        await prisma.userRole.count({
+          where: { userId: inactive.id, roleId: sa.id },
+        }),
+      ).toBe(0);
+      expect(await auditCount("user.roles_removed")).toBe(1);
+      expect(await countActiveSa()).toBe(0);
+    });
+
+    it("(d) FIX-S2-01: PUT reducing effective permissions on the SOLE INACTIVE holder passes", async () => {
+      const { token } = await fullAdmin();
+      const sa = await createSaRole(freshRoleName());
+      await grantRolePermission(sa.id, "products.view");
+      const inactive = await createSaHolder(freshUsername(), sa.id, false);
+      expect(await countActiveSa()).toBe(0);
+      // A deny on a currently-effective permission would be blocked
+      // for the last ACTIVE Super Admin — the inactive sole holder
+      // must pass instead (no 403 LAST_SUPER_ADMIN).
+      const res = await putUserPermissions(inactive.id, token, [
+        { module: "products", action: "view", granted: false },
+      ]);
+      expect(res.status).toBe(200);
+      expect(await auditCount("user.permissions_updated")).toBe(1);
+      expect(await countActiveSa()).toBe(0);
+    });
+
     it("(b) removing an ORDINARY role from the last Super Admin passes", async () => {
       const { token } = await fullAdmin();
       const sa = await createSaRole(freshRoleName());

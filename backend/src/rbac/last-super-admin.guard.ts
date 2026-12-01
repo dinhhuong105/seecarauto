@@ -84,7 +84,9 @@ export async function findSuperAdminRoleOfUser(
 /**
  * Is this account the LAST active Super Admin? Call only AFTER the
  * role row + user row locks, so the re-read sees the freshest committed
- * data. False when the account holds no Super Admin role at all.
+ * data. False when the account holds no Super Admin role at all, and
+ * false when the account itself is INACTIVE (FIX-S2-01, G-02 A: an
+ * inactive account is never the "last ACTIVE Super Admin").
  */
 export async function isLastActiveSuperAdmin(
   tx: Prisma.TransactionClient,
@@ -95,6 +97,18 @@ export async function isLastActiveSuperAdmin(
     select: { roleId: true },
   });
   if (holds === null) {
+    return false;
+  }
+  // FIX-S2-01: the target itself must be active — an inactive sole
+  // holder must NOT be treated as the last active Super Admin, or
+  // (b) removeUserRole and (d) replaceUserPermissions would wrongly
+  // block changes on an account that can no longer administer.
+  // Read AFTER the user-row lock, so this sees the freshest data.
+  const target = await tx.user.findUnique({
+    where: { id: userId },
+    select: { isActive: true },
+  });
+  if (target === null || !target.isActive) {
     return false;
   }
   return (await countActiveSuperAdmins(tx, userId)) === 0;
