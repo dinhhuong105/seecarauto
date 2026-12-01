@@ -34,6 +34,8 @@
 
 ## 3. Authorization — 403
 
+Hai mã `LAST_SUPER_ADMIN` / `LAST_SUPER_ADMIN_ROLE` có hiệu lực từ M06-08 (Step 2 triển khai factory + guard; tới khi M06-08 DONE, hai mã chưa được code nào sinh ra — release gate M06-02 GAP-02 / M06-04 GAP-05). Message nguyên văn trong bảng dưới là nguồn sự thật cho code (Step 2) và UI (Step 3).
+
 | Error code | Ý nghĩa | Ví dụ response |
 | --- | --- | --- |
 | `FORBIDDEN` | Đã đăng nhập nhưng không có permission cho thao tác này (FR-086, BR-006) | `{ "statusCode": 403, "message": "Tài khoản của bạn không có quyền thực hiện thao tác này.", "error": "FORBIDDEN" }` |

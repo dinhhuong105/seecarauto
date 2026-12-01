@@ -47,6 +47,7 @@ Chú thích:
 | Viewer | Chỉ xem báo cáo/dashboard, không sửa | `dashboard.view` + các `*.view` mà Super Admin gán thêm (mặc định: chỉ `dashboard.view`) |
 
 - Bảng trên là ví dụ minh họa cách đọc mô tả PRD thành tập quyền — Super Admin tạo/sửa/gán vai trò thật trong hệ thống (`/roles`, `/users/<id>`); không có vai trò nào bị hard-code.
+- **Tên "Super Admin" trong bảng trên chỉ là tên của một vai trò ví dụ — không phải định danh lúc chạy.** Vai trò Super Admin được xác định bằng cột cờ `Role.isSuperAdmin` (G-01 B, M06-08 — xem §5): một role có tên "Super Admin" nhưng cờ `false` thì KHÔNG được bảo vệ, và không được định nghĩa Super Admin bằng tập permission. Tối đa một role mang cờ `true` (partial unique index — FIX-01).
 - Tài khoản mới (ngoài bootstrap Super Admin) chưa có cách tạo qua API (xem §5) — gán vai trò chỉ áp dụng cho tài khoản đã tồn tại.
 
 ## 4. Ngoại lệ theo tài khoản (`user_permissions`)
@@ -57,10 +58,23 @@ Chú thích:
 
 ## 5. Quy tắc chặn và audit
 
+Quy tắc dưới đây đã quyết ở M06-08 Stage 1 (ChatGPT 01/12/2026 ~13:52, Revision 01; G-03(d) + AC-07A sửa ở Revision 02, 01/12/2026 ~14:09; isolation chốt tường minh ở Revision 03, 01/12/2026 ~14:16; Stage 1 ACCEPTED 01/12/2026 ~14:19). Triển khai ở M06-08 Step 2; tới khi M06-08 DONE, hai mã `403 LAST_SUPER_ADMIN*` chưa được code nào sinh ra (release gate M06-02 GAP-02 / M06-04 GAP-05 vẫn đóng). Chi tiết đầy đủ: M06-08.md §5 + API_SPEC §11.6 (mục Bảo vệ Super Admin cuối cùng).
+
 | Quy tắc | Nguồn | Hành vi |
 | --- | --- | --- |
 | Không cho tài khoản Super Admin cuối cùng tự khóa mình / mất quyền quản trị | FR-085, BR-007 | Hệ thống chặn thao tác + thông báo rõ; không có ngoại lệ |
-| Thay đổi quyền của chính mình | PRD §6.7 | Yêu cầu xác nhận + ghi audit log |
+| Định nghĩa Super Admin — cột cờ duy nhất | G-01 B, FIX-01 (M06-08) | Role Super Admin được xác định bằng cột cờ `Role.isSuperAdmin` — định danh duy nhất. Không xác định bằng tên role, không xác định bằng tập permission. Tối đa một role mang cờ `true` (partial unique index `WHERE isSuperAdmin = true`); migration mặc định `false`, **không backfill theo tên**; API role CRUD không cho client đặt/đổi cờ; chỉ luồng bootstrap M06-01 mới đặt cờ |
+| Điều kiện đếm — chỉ tài khoản đang hoạt động | G-02 A (M06-08) | Chỉ đếm tài khoản `isActive = true` mang role Super Admin. Cố ý khác với `409 ROLE_HAS_USERS` (đếm mọi tài khoản kể cả không hoạt động) |
+| (a) PUT matrix — bảo vệ role | G-03(a) (M06-08) | Chỉ chặn khi PUT làm mất ≥1 permission đang gán trên role `isSuperAdmin = true` (so sánh ma trận trước–sau). PUT không làm mất quyền nào → cho qua |
+| (d) PUT ngoại lệ — đếm Super Admin cuối cùng | G-03(d), AC-05 (M06-08) | Chỉ chặn khi thay đổi làm giảm effective permissions của tài khoản Super Admin cuối cùng (so sánh quyền hiệu lực trước–sau); deny mới trên một permission đang có hiệu lực là một trường hợp cụ thể của sự giảm này, không phải định nghĩa của nó. Deny vô nghĩa / thay đổi không làm giảm hiệu lực → cho qua |
+| Không bao giờ chặn thay đổi không làm mất quyền hiệu lực | G-03 (M06-08) | PUT no-op, thêm quyền, deny trên quyền vốn không hiệu lực đều cho qua |
+| (b) Gỡ role khỏi Super Admin cuối cùng | G-02 A (M06-08) | `DELETE /users/{userId}/roles/{roleId}` → `403 LAST_SUPER_ADMIN` khi tài khoản đích là Super Admin đang hoạt động cuối cùng |
+| (c) Xóa role Super Admin cuối cùng — 403 trước 409 | G-04 A (M06-08) | `DELETE /roles/{roleId}` → `403 LAST_SUPER_ADMIN_ROLE`, kiểm tra **trước** `409 ROLE_HAS_USERS` |
+| (e) Tự sửa quyền của chính mình | PRD §6.7, RB-10 | Yêu cầu xác nhận + ghi audit log; xác nhận không thay thế việc chặn — Super Admin cuối cùng tự sửa theo (a)–(d) vẫn bị chặn như thường |
+| Thao tác bị chặn không ghi audit row | G-06 A (M06-08) | Nhất quán với mọi tiền lệ từ chối (400/404/409). Thao tác vượt qua guard ghi audit bình thường bằng action sẵn có |
+| Hook point cho xóa/vô hiệu hóa tài khoản | G-05 A (M06-08) | Hai thao tác này **chưa có endpoint** (thuộc M06-01). Khi M06-01 tạo endpoint, endpoint phải gọi hàm kiểm tra dùng chung của M06-08 trong cùng transaction, trước mọi ghi. Tới lúc đó khối chặn cho 2 thao tác này chưa có hiệu lực |
+| Khóa chung + protocol | FIX-02, FIX-REV02-02, FIX-REV03-01 (M06-08) | Khóa row role Super Admin làm điểm serialize chung — gồm cả `assignUserRole` (gán không bị chặn, chỉ serialize); thứ tự khóa duy nhất role → user; mọi phép đọc dùng để quyết định phát sau khi lấy đủ khóa; isolation READ COMMITTED chốt tường minh bằng `isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted`; không cache, không REPEATABLE READ/SERIALIZABLE |
+| Race gán-vs-gỡ — bất biến | AC-07A, FIX-REV02-01 (M06-08) | Không có committed state nào có 0 Super Admin đang hoạt động; hai kết quả cuối hợp lệ (chỉ B còn lại, hoặc A+B cùng còn); **không** yêu cầu đếm cuối luôn = 1. Race gỡ–gỡ (AC-07): 1×204 + 1×403 + đếm cuối = 1 |
 | Mọi thay đổi quyền được ghi audit log | FR-084 | Ghi đủ: ai, khi nào, vai trò nào, quyền nào đổi (trước–sau) |
 | Quyền có hiệu lực sau cache invalidate | FR-081 | TTL quyền 300 giây (ADR-006); bỏ quyền → tài khoản mất nút ngay sau invalidate + API trả lỗi quyền |
 | Frontend chỉ ẩn nút, backend kiểm tra mọi request | FR-086, NFR-007 | Gọi trực tiếp API không quyền → 403 |
@@ -91,3 +105,4 @@ Chú thích:
 | --- | --- | --- |
 | v0.1 (bản đầu) | 26/11/2026 | Bản đầu M01-05: ma trận 13 module × 7 hành động, 5 vai trò ví dụ, quy tắc chặn/audit, gap. Trạng thái IN_REVIEW, chờ ChatGPT review. |
 | v0.2 | 30/11/2026 | Step 3 (M06-05) theo D-1: dòng Sản phẩm chuyển 5 operation admin sang `/admin/products*` (public `GET /products` giữ nguyên); chú thích 1 thêm ngoại lệ `GET /admin/products` và `GET /admin/products/{productId}` (admin-only, guard `products.view`); gap `*.view` thu hẹp 4 → 3 code (`products.view` nay xuất hiện trong `x-required-permission`). Trạng thái IN_REVIEW, chờ ChatGPT review. |
+| v0.3 | 01/12/2026 | Step 1 (M06-08) theo quyết định Stage 1 đã ACCEPTED (Revision 03): §5 viết lại theo G-01→G-08 đã quyết — định nghĩa bằng cột cờ `isSuperAdmin` (G-01 B, FIX-01), đếm active-only (G-02 A), quy tắc chặn (a)/(d) theo G-03, 403 trước 409 (G-04 A), hook point xóa/vô hiệu hóa (G-05 A), không ghi audit khi bị chặn (G-06 A), khóa chung + protocol (FIX-02, FIX-REV02-02, FIX-REV03-01), bất biến race AC-07A (FIX-REV02-01); §3 thêm ghi chú tên "Super Admin" chỉ là tên vai trò ví dụ, không phải định danh lúc chạy. Trạng thái IN_REVIEW, chờ ChatGPT review Step 1. |
