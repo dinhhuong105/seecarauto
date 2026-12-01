@@ -824,9 +824,13 @@ components:
         actorId:
           type: string
           format: uuid
+        actorUsername:
+          type: [string, "null"]
+          description: Tên đăng nhập của actor (JOIN bảng users; FK Restrict bảo đảm actor luôn tồn tại — fallback null nếu dữ liệu không hợp lệ, không đổi actorId gốc)
+          example: admin01
         action:
           type: string
-          example: UPDATE_ROLE_PERMISSIONS
+          example: role.permissions_updated
         entityType:
           type: string
           example: ROLE
@@ -5238,6 +5242,7 @@ paths:
       operationId: listAuditLogs
       tags: [RBAC]
       summary: Nhật ký audit (admin)
+      description: Sắp xếp createdAt DESC, tie-breaker id DESC (phân trang ổn định). Không ghi audit cho thao tác đọc.
       x-required-permission: audit.view
       security: [{ AdminAuth: [] }]
       parameters:
@@ -5246,15 +5251,22 @@ paths:
           schema: { type: string, format: uuid }
         - name: entityType
           in: query
-          schema: { type: string, enum: [ROLE, ORDER, FITMENT, PRODUCT, CATEGORY, BRAND, VEHICLE, ARTICLE, USER] }
+          description: '"users" trả 4 sự kiện auth (D-09), khác với USER (7 action RBAC + 3 action product qua helper)'
+          schema: { type: string, enum: [ROLE, ORDER, FITMENT, PRODUCT, CATEGORY, BRAND, VEHICLE, ARTICLE, USER, users] }
         - name: entityId
           in: query
           schema: { type: string, format: uuid }
+        - name: action
+          in: query
+          description: Lọc khớp chính xác theo tên action trong catalog audit (vd role.permissions_updated); không phải tìm kiếm gần đúng
+          schema: { type: string }
         - name: from
           in: query
+          description: ISO 8601 có timezone; backend lưu và so sánh theo thời điểm UTC; chuỗi thiếu timezone không được diễn giải ngầm là UTC
           schema: { type: string, format: date-time }
         - name: to
           in: query
+          description: ISO 8601 có timezone; backend lưu và so sánh theo thời điểm UTC; chuỗi thiếu timezone không được diễn giải ngầm là UTC
           schema: { type: string, format: date-time }
         - $ref: '#/components/parameters/PageParam'
         - $ref: '#/components/parameters/LimitParam'
@@ -5278,6 +5290,24 @@ paths:
               schema: { $ref: '#/components/schemas/Error' }
         '403':
           description: Không có quyền audit.view
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '429':
+          description: Vượt rate limit admin (kèm header Retry-After)
+          headers:
+            Retry-After:
+              description: Số giây nên chờ trước khi thử lại
+              schema: { type: string, example: "60" }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '503':
+          description: Không xác minh được quyền / lỗi tạm thời (kèm header Retry-After)
+          headers:
+            Retry-After:
+              description: Số giây nên chờ trước khi thử lại (mặc định 5)
+              schema: { type: string, example: "5" }
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
