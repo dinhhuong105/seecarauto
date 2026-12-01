@@ -351,58 +351,78 @@ export class RolesService {
    * lock (counted -> 409, nothing deleted) or waits for the lock (then
    * the role is already gone -> its insert fails on the missing FK).
    * Either way no assignment is ever silently cascade-deleted.
+   *
+   * Guard (c) — M06-08, G-04 A + FIX-S1-01: if the locked role carries
+   * `isSuperAdmin = true`, the delete is refused with 403
+   * LAST_SUPER_ADMIN_ROLE BEFORE the UserRole count (the Super Admin
+   * role is unique per FIX-01, so deleting it strips the role from
+   * every holder — no holder count decides this). The count below only
+   * serves the 409 ROLE_HAS_USERS check afterwards.
    */
   async deleteRole(roleId: string, actorId: string): Promise<void> {
     assertUuidField(roleId, "roleId");
     assertUuidField(actorId, "actorId");
     try {
-      await this.prisma.$transaction(async (tx) => {
-        const locked = await tx.$queryRaw<{ id: string }[]>`
-          SELECT id FROM roles WHERE id = ${roleId}::uuid FOR UPDATE`;
-        if (locked.length === 0) {
-          throw RbacException.roleNotFound();
-        }
-        const role = await tx.role.findUnique({
-          where: { id: roleId },
-          select: { id: true, name: true, description: true },
-        });
-        if (role === null) {
-          throw RbacException.roleNotFound();
-        }
-        // Permissions that will be lost to the DB cascade — recorded in
-        // the audit `before` (GAP-05). All rows, granted and explicit
-        // denies alike, as { module, action }.
-        const matrixRows = await tx.rolePermission.findMany({
-          where: { roleId },
-          include: { permission: true },
-        });
-        const beforePermissions = matrixRows
-          .map((r) => ({
-            module: r.permission.module,
-            action: r.permission.action,
-          }))
-          .sort((a, b) =>
-            `${a.module}.${a.action}`.localeCompare(`${b.module}.${b.action}`),
-          );
-        const assignedCount = await tx.userRole.count({ where: { roleId } });
-        if (assignedCount > 0) {
-          throw RbacException.roleHasUsers(assignedCount);
-        }
-        await tx.role.delete({ where: { id: roleId } });
-        await this.audit.record(tx, {
-          actorId,
-          action: "role.deleted",
-          entityType: "ROLE",
-          entityId: role.id,
-          before: {
-            id: role.id,
-            name: role.name,
-            description: role.description,
-            permissions: beforePermissions,
-          },
-          after: null,
-        });
-      });
+      await this.prisma.$transaction(
+        async (tx) => {
+          const locked = await tx.$queryRaw<{ id: string }[]>`
+            SELECT id FROM roles WHERE id = ${roleId}::uuid FOR UPDATE`;
+          if (locked.length === 0) {
+            throw RbacException.roleNotFound();
+          }
+          const role = await tx.role.findUnique({
+            where: { id: roleId },
+            select: {
+              id: true,
+              name: true,
+              description: true,
+              isSuperAdmin: true,
+            },
+          });
+          if (role === null) {
+            throw RbacException.roleNotFound();
+          }
+          if (role.isSuperAdmin) {
+            throw RbacException.lastSuperAdminRole();
+          }
+          // Permissions that will be lost to the DB cascade — recorded in
+          // the audit `before` (GAP-05). All rows, granted and explicit
+          // denies alike, as { module, action }.
+          const matrixRows = await tx.rolePermission.findMany({
+            where: { roleId },
+            include: { permission: true },
+          });
+          const beforePermissions = matrixRows
+            .map((r) => ({
+              module: r.permission.module,
+              action: r.permission.action,
+            }))
+            .sort((a, b) =>
+              `${a.module}.${a.action}`.localeCompare(
+                `${b.module}.${b.action}`,
+              ),
+            );
+          const assignedCount = await tx.userRole.count({ where: { roleId } });
+          if (assignedCount > 0) {
+            throw RbacException.roleHasUsers(assignedCount);
+          }
+          await tx.role.delete({ where: { id: roleId } });
+          await this.audit.record(tx, {
+            actorId,
+            action: "role.deleted",
+            entityType: "ROLE",
+            entityId: role.id,
+            before: {
+              id: role.id,
+              name: role.name,
+              description: role.description,
+              permissions: beforePermissions,
+            },
+            after: null,
+          });
+        },
+        { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
+      );
     } catch (error) {
       if (error instanceof RbacException) throw error;
       this.logger.error(

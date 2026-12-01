@@ -1197,4 +1197,197 @@ describe("Roles CRUD (e2e)", () => {
       // runtime check — see brief §2.7 and the Stage 2 report.
     });
   });
+
+  // --------------------------- M06-08 Last-Super-Admin (AC-01/AC-03/§8)
+
+  // The guard lives in RbacService/RolesService; these tests drive it
+  // over real HTTP against the real test DB. Each test builds its own
+  // single Super Admin role (FIX-01: at most one may exist per DB state,
+  // and beforeEach truncates the roles table).
+  describe("M06-08 Last-Super-Admin — (a) PUT matrix + (c) DELETE role", () => {
+    async function createSaRole(name: string) {
+      return prisma.role.create({
+        data: { name, isSuperAdmin: true },
+      });
+    }
+
+    async function putMatrix(
+      roleId: string,
+      token: string,
+      permissions: unknown[],
+    ) {
+      const etag = await getMatrixEtag(roleId, token);
+      return req("put", `/roles/${roleId}/permissions`, token)
+        .set("If-Match", etag)
+        .send({ permissions });
+    }
+
+    async function matrixAuditCount(roleId: string) {
+      return prisma.auditLog.count({
+        where: { action: "role.permissions_updated", entityId: roleId },
+      });
+    }
+
+    it("(a) removing a granted permission on the Super Admin role -> 403 LAST_SUPER_ADMIN, matrix + audit unchanged", async () => {
+      const { token } = await fullAdmin();
+      const sa = await createSaRole(freshRoleName());
+      await grantRolePermission(sa.id, "products.view");
+      await grantRolePermission(sa.id, "products.create");
+      const res = await putMatrix(sa.id, token, [
+        { module: "products", action: "view", granted: true },
+      ]);
+      expect(res.status).toBe(403);
+      expect(res.body.error).toBe("LAST_SUPER_ADMIN");
+      expect(res.body.message).toBe(
+        "Không thể thực hiện: đây là tài khoản Super Admin cuối cùng.",
+      );
+      // The matrix is untouched and no audit row was written (G-06 A).
+      const after = await req("get", `/roles/${sa.id}/permissions`, token);
+      expect(after.body.data.permissions).toEqual(
+        expect.arrayContaining([
+          { module: "products", action: "view", granted: true },
+          { module: "products", action: "create", granted: true },
+        ]),
+      );
+      expect(await matrixAuditCount(sa.id)).toBe(0);
+    });
+
+    it("(a) PUT that keeps every granted permission passes (same matrix, added permission)", async () => {
+      const { token } = await fullAdmin();
+      const sa = await createSaRole(freshRoleName());
+      await grantRolePermission(sa.id, "products.view");
+      await grantRolePermission(sa.id, "products.create");
+      const same = await putMatrix(sa.id, token, [
+        { module: "products", action: "view", granted: true },
+        { module: "products", action: "create", granted: true },
+      ]);
+      expect(same.status).toBe(200);
+      const added = await putMatrix(sa.id, token, [
+        { module: "products", action: "view", granted: true },
+        { module: "products", action: "create", granted: true },
+        { module: "orders", action: "view", granted: true },
+      ]);
+      expect(added.status).toBe(200);
+      expect(await matrixAuditCount(sa.id)).toBe(2);
+    });
+
+    it("(a) removing only an explicit deny row (granted:false) loses no granted permission -> 200", async () => {
+      const { token } = await fullAdmin();
+      const sa = await createSaRole(freshRoleName());
+      await grantRolePermission(sa.id, "products.view", true);
+      await grantRolePermission(sa.id, "products.create", false);
+      const res = await putMatrix(sa.id, token, [
+        { module: "products", action: "view", granted: true },
+      ]);
+      expect(res.status).toBe(200);
+      const after = await req("get", `/roles/${sa.id}/permissions`, token);
+      const create = after.body.data.permissions.find(
+        (p: { module: string; action: string }) =>
+          p.module === "products" && p.action === "create",
+      );
+      expect(create.granted).toBe(false);
+    });
+
+    it("§8(i) ordinary role: PUT removing a granted permission still passes", async () => {
+      const { token } = await fullAdmin();
+      const role = await createRolePrisma(freshRoleName());
+      await grantRolePermission(role.id, "products.view");
+      await grantRolePermission(role.id, "products.create");
+      const res = await putMatrix(role.id, token, [
+        { module: "products", action: "view", granted: true },
+      ]);
+      expect(res.status).toBe(200);
+    });
+
+    it("(c) DELETE Super Admin role with active holders -> 403 LAST_SUPER_ADMIN_ROLE, role stays, no audit", async () => {
+      const { token } = await fullAdmin();
+      const sa = await createSaRole(freshRoleName());
+      const holder = await createUser(freshUsername());
+      await prisma.userRole.create({
+        data: { userId: holder.id, roleId: sa.id },
+      });
+      const res = await req("delete", `/roles/${sa.id}`, token);
+      expect(res.status).toBe(403);
+      expect(res.body.error).toBe("LAST_SUPER_ADMIN_ROLE");
+      expect(res.body.message).toBe(
+        "Không thể xóa vai trò này: đây là vai trò của tài khoản Super Admin cuối cùng.",
+      );
+      expect(
+        await prisma.role.findUnique({ where: { id: sa.id } }),
+      ).not.toBeNull();
+      expect(
+        await prisma.auditLog.count({
+          where: { action: "role.deleted", entityId: sa.id },
+        }),
+      ).toBe(0);
+    });
+
+    it("(c) DELETE Super Admin role with NO holders -> still 403 (FIX-S1-01: flag check, no holder counting)", async () => {
+      const { token } = await fullAdmin();
+      const sa = await createSaRole(freshRoleName());
+      const res = await req("delete", `/roles/${sa.id}`, token);
+      expect(res.status).toBe(403);
+      expect(res.body.error).toBe("LAST_SUPER_ADMIN_ROLE");
+      expect(
+        await prisma.role.findUnique({ where: { id: sa.id } }),
+      ).not.toBeNull();
+    });
+
+    it("§8(iv/v) role CRUD API cannot set or change isSuperAdmin (whitelist strips it)", async () => {
+      const { token } = await fullAdmin();
+      const created = await req("post", "/roles", token).send({
+        name: freshRoleName(),
+        isSuperAdmin: true,
+      });
+      expect(created.status).toBe(201);
+      const createdRow = await prisma.role.findUnique({
+        where: { id: created.body.data.id },
+      });
+      expect(createdRow?.isSuperAdmin).toBe(false);
+
+      const ordinary = await createRolePrisma(freshRoleName());
+      const patched = await req("patch", `/roles/${ordinary.id}`, token).send({
+        name: ordinary.name,
+        isSuperAdmin: true,
+      });
+      expect(patched.status).toBe(200);
+      expect(
+        (await prisma.role.findUnique({ where: { id: ordinary.id } }))
+          ?.isSuperAdmin,
+      ).toBe(false);
+
+      const sa = await createSaRole(freshRoleName());
+      const saPatched = await req("patch", `/roles/${sa.id}`, token).send({
+        name: sa.name,
+        isSuperAdmin: false,
+      });
+      expect(saPatched.status).toBe(200);
+      expect(
+        (await prisma.role.findUnique({ where: { id: sa.id } }))?.isSuperAdmin,
+      ).toBe(true);
+    });
+
+    it("§8(vi) a second Super Admin role violates the partial unique index (P2002)", async () => {
+      await createSaRole(freshRoleName());
+      const err = await prisma.role
+        .create({ data: { name: freshRoleName(), isSuperAdmin: true } })
+        .then(
+          () => null,
+          (e: unknown) => e,
+        );
+      expect(err).not.toBeNull();
+      expect((err as { code?: string }).code).toBe("P2002");
+    });
+
+    it("isolation (FIX-REV03-01): a real tx with the pinned option reports 'read committed'", async () => {
+      const { Prisma } = await import("@prisma/client");
+      const rows = await prisma.$transaction(
+        async (tx) =>
+          tx.$queryRaw<{ current_setting: string }[]>`
+            SELECT current_setting('transaction_isolation')`,
+        { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
+      );
+      expect(rows[0].current_setting).toBe("read committed");
+    });
+  });
 });

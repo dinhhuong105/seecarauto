@@ -1447,4 +1447,251 @@ describe("Users role assignment & permission exceptions (e2e)", () => {
       await expect(guard.canActivate(context)).resolves.toBe(true);
     });
   });
+
+  // ----------------- M06-08 Last-Super-Admin (AC-02/AC-05/AC-07/AC-07A/§8)
+
+  // Each test builds its own single Super Admin role (FIX-01: at most
+  // one may exist per DB state; beforeEach truncates the roles table).
+  // The acting admin is always a separate ordinary-role account, so the
+  // guard never blocks the caller — only the target.
+  describe("M06-08 Last-Super-Admin — (b) remove role + (d) PUT permissions + races", () => {
+    async function createSaRole(name: string) {
+      return prisma.role.create({
+        data: { name, isSuperAdmin: true },
+      });
+    }
+
+    async function createSaHolder(
+      username: string,
+      roleId: string,
+      isActive = true,
+    ) {
+      const user = await createUser(username, isActive);
+      await prisma.userRole.create({
+        data: { userId: user.id, roleId },
+      });
+      return user;
+    }
+
+    async function countActiveSa() {
+      return prisma.user.count({
+        where: {
+          isActive: true,
+          userRoles: { some: { role: { isSuperAdmin: true } } },
+        },
+      });
+    }
+
+    async function putUserPermissions(
+      userId: string,
+      token: string,
+      permissions: unknown[],
+    ) {
+      return req("put", `/users/${userId}/permissions`, token).send({
+        permissions,
+      });
+    }
+
+    it("(b) removing the Super Admin role from the LAST active Super Admin -> 403 LAST_SUPER_ADMIN, assignment + audit unchanged", async () => {
+      const { token } = await fullAdmin();
+      const sa = await createSaRole(freshRoleName());
+      await grantRolePermission(sa.id, "products.view");
+      const holder = await createSaHolder(freshUsername(), sa.id);
+      const res = await req(
+        "delete",
+        `/users/${holder.id}/roles/${sa.id}`,
+        token,
+      );
+      expect(res.status).toBe(403);
+      expect(res.body.error).toBe("LAST_SUPER_ADMIN");
+      expect(res.body.message).toBe(
+        "Không thể thực hiện: đây là tài khoản Super Admin cuối cùng.",
+      );
+      expect(
+        await prisma.userRole.count({
+          where: { userId: holder.id, roleId: sa.id },
+        }),
+      ).toBe(1);
+      expect(await auditCount("user.roles_removed")).toBe(0);
+    });
+
+    it("(b) second active Super Admin -> 204 + 1 audit row", async () => {
+      const { token } = await fullAdmin();
+      const sa = await createSaRole(freshRoleName());
+      const a = await createSaHolder(freshUsername(), sa.id);
+      await createSaHolder(freshUsername(), sa.id);
+      const res = await req("delete", `/users/${a.id}/roles/${sa.id}`, token);
+      expect(res.status).toBe(204);
+      expect(await auditCount("user.roles_removed")).toBe(1);
+      expect(await countActiveSa()).toBe(1);
+    });
+
+    it("§8(ii) inactive Super Admin holder does NOT count (G-02 A)", async () => {
+      const { token } = await fullAdmin();
+      const sa = await createSaRole(freshRoleName());
+      const active = await createSaHolder(freshUsername(), sa.id, true);
+      const inactive = await createSaHolder(freshUsername(), sa.id, false);
+      // Removing from the ACTIVE holder is blocked: the inactive one
+      // does not count as a remaining Super Admin.
+      const blocked = await req(
+        "delete",
+        `/users/${active.id}/roles/${sa.id}`,
+        token,
+      );
+      expect(blocked.status).toBe(403);
+      expect(blocked.body.error).toBe("LAST_SUPER_ADMIN");
+      // Removing from the INACTIVE holder passes: one active remains.
+      const ok = await req(
+        "delete",
+        `/users/${inactive.id}/roles/${sa.id}`,
+        token,
+      );
+      expect(ok.status).toBe(204);
+      expect(await countActiveSa()).toBe(1);
+    });
+
+    it("(b) removing an ORDINARY role from the last Super Admin passes", async () => {
+      const { token } = await fullAdmin();
+      const sa = await createSaRole(freshRoleName());
+      const ordinary = await createRolePrisma(freshRoleName());
+      const holder = await createSaHolder(freshUsername(), sa.id);
+      await prisma.userRole.create({
+        data: { userId: holder.id, roleId: ordinary.id },
+      });
+      const res = await req(
+        "delete",
+        `/users/${holder.id}/roles/${ordinary.id}`,
+        token,
+      );
+      expect(res.status).toBe(204);
+      expect(await countActiveSa()).toBe(1);
+    });
+
+    it("(d) new deny on a currently-effective permission of the last Super Admin -> 403, overrides + audit unchanged", async () => {
+      const { token } = await fullAdmin();
+      const sa = await createSaRole(freshRoleName());
+      await grantRolePermission(sa.id, "products.view");
+      await grantRolePermission(sa.id, "products.create");
+      const holder = await createSaHolder(freshUsername(), sa.id);
+      const res = await putUserPermissions(holder.id, token, [
+        { module: "products", action: "view", granted: false },
+      ]);
+      expect(res.status).toBe(403);
+      expect(res.body.error).toBe("LAST_SUPER_ADMIN");
+      expect(res.body.message).toBe(
+        "Không thể thực hiện: đây là tài khoản Super Admin cuối cùng.",
+      );
+      const after = await req("get", `/users/${holder.id}/permissions`, token);
+      expect(after.body.data.permissions).toEqual([]);
+      expect(await auditCount("user.permissions_updated")).toBe(0);
+    });
+
+    it("(d) deny on a permission the last Super Admin does NOT effectively have passes (meaningless deny)", async () => {
+      const { token } = await fullAdmin();
+      const sa = await createSaRole(freshRoleName());
+      await grantRolePermission(sa.id, "products.view");
+      const holder = await createSaHolder(freshUsername(), sa.id);
+      const res = await putUserPermissions(holder.id, token, [
+        { module: "products", action: "create", granted: false },
+      ]);
+      expect(res.status).toBe(200);
+      const after = await req("get", `/users/${holder.id}/permissions`, token);
+      expect(after.body.data.permissions).toEqual([
+        { module: "products", action: "create", granted: false },
+      ]);
+    });
+
+    it("(d) no-op PUT and added allow pass; removing the only source of an effective permission is blocked", async () => {
+      const { token } = await fullAdmin();
+      const sa = await createSaRole(freshRoleName());
+      await grantRolePermission(sa.id, "products.view");
+      const holder = await createSaHolder(freshUsername(), sa.id);
+      // No-op: empty PUT.
+      expect((await putUserPermissions(holder.id, token, [])).status).toBe(200);
+      // Added allow: orders.view was not effective before.
+      const allow = await putUserPermissions(holder.id, token, [
+        { module: "orders", action: "view", granted: true },
+      ]);
+      expect(allow.status).toBe(200);
+      // Removing that allow exception would LOSE orders.view (the role
+      // does not grant it) -> blocked by the broad AC-05 rule.
+      const remove = await putUserPermissions(holder.id, token, []);
+      expect(remove.status).toBe(403);
+      expect(remove.body.error).toBe("LAST_SUPER_ADMIN");
+      // Removing a DENY exception loses nothing -> passes.
+      await putUserPermissions(holder.id, token, [
+        { module: "orders", action: "view", granted: true },
+        { module: "products", action: "create", granted: false },
+      ]);
+      const dropDeny = await putUserPermissions(holder.id, token, [
+        { module: "orders", action: "view", granted: true },
+      ]);
+      expect(dropDeny.status).toBe(200);
+    });
+
+    it("(d) second active Super Admin: deny on an effective permission passes", async () => {
+      const { token } = await fullAdmin();
+      const sa = await createSaRole(freshRoleName());
+      await grantRolePermission(sa.id, "products.view");
+      const a = await createSaHolder(freshUsername(), sa.id);
+      await createSaHolder(freshUsername(), sa.id);
+      const res = await putUserPermissions(a.id, token, [
+        { module: "products", action: "view", granted: false },
+      ]);
+      expect(res.status).toBe(200);
+      expect(await countActiveSa()).toBe(2);
+    });
+
+    it("AC-07 remove-vs-remove race: 1x204 + 1x403 + final count 1 + exactly 1 audit row", async () => {
+      const { token } = await fullAdmin();
+      const sa = await createSaRole(freshRoleName());
+      const a = await createSaHolder(freshUsername(), sa.id);
+      const b = await createSaHolder(freshUsername(), sa.id);
+      const [r1, r2] = await Promise.all([
+        req("delete", `/users/${a.id}/roles/${sa.id}`, token),
+        req("delete", `/users/${b.id}/roles/${sa.id}`, token),
+      ]);
+      expect([r1.status, r2.status].sort()).toEqual([204, 403]);
+      const blocked = r1.status === 403 ? r1 : r2;
+      expect(blocked.body.error).toBe("LAST_SUPER_ADMIN");
+      expect(await countActiveSa()).toBe(1);
+      expect(await auditCount("user.roles_removed")).toBe(1);
+    });
+
+    it("AC-07A assign-vs-remove race: invariant holds — never 0 active Super Admins; one of two valid end states", async () => {
+      const { token } = await fullAdmin();
+      const sa = await createSaRole(freshRoleName());
+      const a = await createSaHolder(freshUsername(), sa.id);
+      const c = await createUser(freshUsername());
+      const [del, post] = await Promise.all([
+        req("delete", `/users/${a.id}/roles/${sa.id}`, token),
+        req("post", `/users/${c.id}/roles`, token).send({ roleId: sa.id }),
+      ]);
+      // The assign always succeeds (never blocked, FIX-02).
+      expect(post.status).toBe(201);
+      const finalCount = await countActiveSa();
+      // Invariant: no committed state ever has 0 active Super Admins.
+      expect(finalCount).toBeGreaterThanOrEqual(1);
+      const aHas = await prisma.userRole.count({
+        where: { userId: a.id, roleId: sa.id },
+      });
+      const cHas = await prisma.userRole.count({
+        where: { userId: c.id, roleId: sa.id },
+      });
+      if (del.status === 204) {
+        // Assign committed first: A removed, C is the only Super Admin.
+        expect(finalCount).toBe(1);
+        expect(aHas).toBe(0);
+        expect(cHas).toBe(1);
+      } else {
+        // Remove was blocked (assign had not committed yet): both hold it.
+        expect(del.status).toBe(403);
+        expect(del.body.error).toBe("LAST_SUPER_ADMIN");
+        expect(finalCount).toBe(2);
+        expect(aHas).toBe(1);
+        expect(cHas).toBe(1);
+      }
+      // NEVER assert final count always = 1 (FIX-REV02-01).
+    });
+  });
 });

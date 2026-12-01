@@ -21,6 +21,8 @@ export type RbacErrorCode =
   | "VALIDATION_ERROR"
   | "ROLE_NAME_DUPLICATE"
   | "ROLE_HAS_USERS"
+  | "LAST_SUPER_ADMIN"
+  | "LAST_SUPER_ADMIN_ROLE"
   | "PRECONDITION_FAILED"
   | "SERVICE_UNAVAILABLE";
 
@@ -114,6 +116,26 @@ export class RbacException extends HttpException {
     message = "Dữ liệu đã thay đổi, vui lòng tải lại rồi thử lại.",
   ): RbacException {
     return new RbacException(412, "PRECONDITION_FAILED", message);
+  }
+
+  /**
+   * The operation would leave no active Super Admin account (M06-08,
+   * FR-085/BR-007, Error Catalog §3). Message verbatim from the Catalog.
+   */
+  static lastSuperAdmin(
+    message = "Không thể thực hiện: đây là tài khoản Super Admin cuối cùng.",
+  ): RbacException {
+    return new RbacException(403, "LAST_SUPER_ADMIN", message);
+  }
+
+  /**
+   * Deleting the Super Admin role itself (M06-08, FR-082/FR-085, Error
+   * Catalog §3). Message verbatim from the Catalog.
+   */
+  static lastSuperAdminRole(
+    message = "Không thể xóa vai trò này: đây là vai trò của tài khoản Super Admin cuối cùng.",
+  ): RbacException {
+    return new RbacException(403, "LAST_SUPER_ADMIN_ROLE", message);
   }
 
   static serviceUnavailable(retryAfter = 5): RbacException {

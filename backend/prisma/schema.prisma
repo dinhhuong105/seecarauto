@@ -488,6 +488,12 @@ model Role {
   id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   name        String   @unique @db.VarChar(255)
   description String?  @db.Text
+  // M06-08 (G-01 B, FIX-01): the ONLY identifier of the Super Admin role.
+  // At most one role may carry isSuperAdmin = true (partial unique index
+  // in migration 20261201150000_m0608_last_super_admin — Prisma schema
+  // cannot express a partial unique index). Only the M06-01 bootstrap
+  // flow may set this flag; the role CRUD API never accepts it.
+  isSuperAdmin Boolean @default(false) @map("is_super_admin")
   createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz
   updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz
 

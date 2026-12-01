@@ -1,8 +1,16 @@
 import { Injectable, Logger } from "@nestjs/common";
-import type { Prisma } from "@prisma/client";
+import { Prisma } from "@prisma/client";
 import { PermissionService } from "../permissions/permission.service";
 import { PrismaService } from "../prisma/prisma.service";
 import { RbacAuditService, isUuid } from "./audit.service";
+import {
+  assertNotLastSuperAdminRemoval,
+  computeEffectiveCodes,
+  findSuperAdminRoleOfUser,
+  isLastActiveSuperAdmin,
+  lockRoleRow,
+  reducesEffectivePermissions,
+} from "./last-super-admin.guard";
 import { RbacException, type RbacValidationDetail } from "./rbac.errors";
 
 // RbacService (M02-06) — the service-level permission mutations that the
@@ -20,7 +28,18 @@ import { RbacException, type RbacValidationDetail } from "./rbac.errors";
 // Concurrency (AC-17): replaceRolePermissions locks the role row
 // (SELECT ... FOR UPDATE), so two concurrent full-matrix replacements
 // serialize — the final state is exactly one of the two matrices, never
-// a mix. assign/remove lock the user row for the same reason.
+// a mix.
+//
+// Last-Super-Admin protocol (M06-08, plan §5A): every operation that
+// touches the Super Admin role locks the ROLE row FIRST, then the user
+// row if needed — one global lock order, never user -> role (no
+// deadlock). assign/remove lock the role row even for ordinary roles
+// (the flag is read from the locked row); replaceUserPermissions
+// resolves the target's Super Admin role first, locks that row, then
+// the user row. Every protocol transaction pins READ COMMITTED
+// explicitly (`isolationLevel: Prisma.TransactionIsolationLevel
+// .ReadCommitted`, FIX-REV03-01) and every decision read happens AFTER
+// the locks, so counts see the freshest committed data.
 //
 // All inputs are validated before any DB write: UUID format, no
 // duplicate codes, every code in the catalog (RB-03). Unknown role ->
@@ -144,47 +163,67 @@ export class RbacService {
     const newMatrix = sortGrants(items);
     let committed: PermissionGrantInput[];
     try {
-      committed = await this.prisma.$transaction(async (tx) => {
-        const locked = await tx.$queryRaw<{ id: string }[]>`
-          SELECT id FROM roles WHERE id = ${roleId}::uuid FOR UPDATE`;
-        if (locked.length === 0) {
-          throw RbacException.roleNotFound();
-        }
-        if (options?.precondition !== undefined) {
-          await options.precondition(tx);
-        }
-        const oldRows = await tx.rolePermission.findMany({
-          where: { roleId },
-          include: { permission: true },
-        });
-        const before = sortGrants(
-          oldRows.map((r) => ({
-            module: r.permission.module,
-            action: r.permission.action,
-            granted: r.granted,
-          })),
-        );
-        const permissionIds = await this.permissionIdsInTx(tx, items);
-        await tx.rolePermission.deleteMany({ where: { roleId } });
-        if (items.length > 0) {
-          await tx.rolePermission.createMany({
-            data: items.map((item) => ({
-              roleId,
-              permissionId: permissionIds.get(codeOf(item)) as string,
-              granted: item.granted,
-            })),
+      committed = await this.prisma.$transaction(
+        async (tx) => {
+          const lockedRole = await lockRoleRow(tx, roleId);
+          if (lockedRole === null) {
+            throw RbacException.roleNotFound();
+          }
+          if (options?.precondition !== undefined) {
+            await options.precondition(tx);
+          }
+          const oldRows = await tx.rolePermission.findMany({
+            where: { roleId },
+            include: { permission: true },
           });
-        }
-        await this.audit.record(tx, {
-          actorId,
-          action: "role.permissions_updated",
-          entityType: "ROLE",
-          entityId: roleId,
-          before: { permissions: before },
-          after: { permissions: newMatrix },
-        });
-        return newMatrix;
-      });
+          const before = sortGrants(
+            oldRows.map((r) => ({
+              module: r.permission.module,
+              action: r.permission.action,
+              granted: r.granted,
+            })),
+          );
+          // Guard (a) — M06-08, G-03(a): on the Super Admin role, block
+          // only when the new matrix LOSES a currently-granted
+          // permission (role protection). A PUT that loses nothing
+          // (no-op, added permission, change to an ungranted code)
+          // passes. The flag is read from the locked row above.
+          if (lockedRole.isSuperAdmin) {
+            const oldGranted = new Set(
+              before.filter((p) => p.granted).map(codeOf),
+            );
+            const newGranted = new Set(
+              newMatrix.filter((p) => p.granted).map(codeOf),
+            );
+            for (const code of oldGranted) {
+              if (!newGranted.has(code)) {
+                throw RbacException.lastSuperAdmin();
+              }
+            }
+          }
+          const permissionIds = await this.permissionIdsInTx(tx, items);
+          await tx.rolePermission.deleteMany({ where: { roleId } });
+          if (items.length > 0) {
+            await tx.rolePermission.createMany({
+              data: items.map((item) => ({
+                roleId,
+                permissionId: permissionIds.get(codeOf(item)) as string,
+                granted: item.granted,
+              })),
+            });
+          }
+          await this.audit.record(tx, {
+            actorId,
+            action: "role.permissions_updated",
+            entityType: "ROLE",
+            entityId: roleId,
+            before: { permissions: before },
+            after: { permissions: newMatrix },
+          });
+          return newMatrix;
+        },
+        { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
+      );
     } catch (error) {
       if (error instanceof RbacException) throw error;
       this.logger.error(
@@ -217,44 +256,87 @@ export class RbacService {
     const newExceptions = sortGrants(kept);
     let committed: PermissionGrantInput[];
     try {
-      committed = await this.prisma.$transaction(async (tx) => {
-        const locked = await tx.$queryRaw<{ id: string }[]>`
-          SELECT id FROM users WHERE id = ${userId}::uuid FOR UPDATE`;
-        if (locked.length === 0) {
-          throw RbacException.notFound();
-        }
-        const oldRows = await tx.userPermission.findMany({
-          where: { userId },
-          include: { permission: true },
-        });
-        const before = sortGrants(
-          oldRows.map((r) => ({
-            module: r.permission.module,
-            action: r.permission.action,
-            granted: r.granted,
-          })),
-        );
-        const permissionIds = await this.permissionIdsInTx(tx, kept);
-        await tx.userPermission.deleteMany({ where: { userId } });
-        if (kept.length > 0) {
-          await tx.userPermission.createMany({
-            data: kept.map((item) => ({
-              userId,
-              permissionId: permissionIds.get(codeOf(item)) as string,
-              granted: item.granted,
-            })),
+      committed = await this.prisma.$transaction(
+        async (tx) => {
+          // Guard (d) — M06-08, G-03(d) + protocol §5A.2: only the
+          // userId is known, so identify the target's Super Admin role
+          // first (identification only), lock that role row, then lock
+          // the user row. Every decision read below happens AFTER both
+          // locks, so it sees the freshest committed data.
+          const saRole = await findSuperAdminRoleOfUser(tx, userId);
+          if (saRole !== null) {
+            await lockRoleRow(tx, saRole.id);
+          }
+          const locked = await tx.$queryRaw<{ id: string }[]>`
+            SELECT id FROM users WHERE id = ${userId}::uuid FOR UPDATE`;
+          if (locked.length === 0) {
+            throw RbacException.notFound();
+          }
+          const oldRows = await tx.userPermission.findMany({
+            where: { userId },
+            include: { permission: true },
           });
-        }
-        await this.audit.record(tx, {
-          actorId,
-          action: "user.permissions_updated",
-          entityType: "USER",
-          entityId: userId,
-          before: { permissions: before },
-          after: { permissions: newExceptions },
-        });
-        return newExceptions;
-      });
+          const before = sortGrants(
+            oldRows.map((r) => ({
+              module: r.permission.module,
+              action: r.permission.action,
+              granted: r.granted,
+            })),
+          );
+          // Block only when the target IS the last active Super Admin
+          // AND the change really reduces their effective permissions
+          // (before/after comparison, same language as AC-05; a new
+          // deny on a currently-effective permission is one specific
+          // case of such a reduction). A meaningless deny, an added
+          // allow, or a no-op passes.
+          if (await isLastActiveSuperAdmin(tx, userId)) {
+            const targetRoleIds = (
+              await tx.userRole.findMany({
+                where: { userId },
+                select: { roleId: true },
+              })
+            ).map((r) => r.roleId);
+            const roleGrantRows = await tx.rolePermission.findMany({
+              where: { roleId: { in: targetRoleIds } },
+              include: { permission: true },
+            });
+            const roleGrants = roleGrantRows.map((r) => ({
+              module: r.permission.module,
+              action: r.permission.action,
+              granted: r.granted,
+            }));
+            const beforeEffective = computeEffectiveCodes(roleGrants, before);
+            const afterEffective = computeEffectiveCodes(
+              roleGrants,
+              newExceptions,
+            );
+            if (reducesEffectivePermissions(beforeEffective, afterEffective)) {
+              throw RbacException.lastSuperAdmin();
+            }
+          }
+          const permissionIds = await this.permissionIdsInTx(tx, kept);
+          await tx.userPermission.deleteMany({ where: { userId } });
+          if (kept.length > 0) {
+            await tx.userPermission.createMany({
+              data: kept.map((item) => ({
+                userId,
+                permissionId: permissionIds.get(codeOf(item)) as string,
+                granted: item.granted,
+              })),
+            });
+          }
+          await this.audit.record(tx, {
+            actorId,
+            action: "user.permissions_updated",
+            entityType: "USER",
+            entityId: userId,
+            before: { permissions: before },
+            after: { permissions: newExceptions },
+          });
+          return newExceptions;
+        },
+        { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
+      );
     } catch (error) {
       if (error instanceof RbacException) throw error;
       this.logger.error(
@@ -281,41 +363,47 @@ export class RbacService {
     assertUuidField(actorId, "actorId");
     let changed: boolean;
     try {
-      changed = await this.prisma.$transaction(async (tx) => {
-        const locked = await tx.$queryRaw<{ id: string }[]>`
-          SELECT id FROM users WHERE id = ${userId}::uuid FOR UPDATE`;
-        if (locked.length === 0) {
-          throw RbacException.notFound();
-        }
-        const role = await tx.role.findUnique({
-          where: { id: roleId },
-          select: { id: true },
-        });
-        if (role === null) {
-          throw RbacException.roleNotFound();
-        }
-        const existing = await tx.userRole.findUnique({
-          where: { userId_roleId: { userId, roleId } },
-        });
-        if (existing !== null) {
-          return false;
-        }
-        const beforeRows = await tx.userRole.findMany({
-          where: { userId },
-          select: { roleId: true },
-        });
-        const before = beforeRows.map((r) => r.roleId).sort();
-        await tx.userRole.create({ data: { userId, roleId } });
-        await this.audit.record(tx, {
-          actorId,
-          action: "user.roles_assigned",
-          entityType: "USER",
-          entityId: userId,
-          before: { roles: before },
-          after: { roles: [...before, roleId].sort() },
-        });
-        return true;
-      });
+      changed = await this.prisma.$transaction(
+        async (tx) => {
+          // FIX-02 — M06-08: assigning the Super Admin role joins the
+          // shared role-row lock BEFORE creating the UserRole row, so
+          // an assign cannot slip between two removes of the last Super
+          // Admins. The lock is the point — the assign itself is NEVER
+          // blocked, only serialized. The role row is locked first,
+          // then the user row (protocol §5A.1, one global order).
+          const lockedRole = await lockRoleRow(tx, roleId);
+          if (lockedRole === null) {
+            throw RbacException.roleNotFound();
+          }
+          const locked = await tx.$queryRaw<{ id: string }[]>`
+            SELECT id FROM users WHERE id = ${userId}::uuid FOR UPDATE`;
+          if (locked.length === 0) {
+            throw RbacException.notFound();
+          }
+          const existing = await tx.userRole.findUnique({
+            where: { userId_roleId: { userId, roleId } },
+          });
+          if (existing !== null) {
+            return false;
+          }
+          const beforeRows = await tx.userRole.findMany({
+            where: { userId },
+            select: { roleId: true },
+          });
+          const before = beforeRows.map((r) => r.roleId).sort();
+          await tx.userRole.create({ data: { userId, roleId } });
+          await this.audit.record(tx, {
+            actorId,
+            action: "user.roles_assigned",
+            entityType: "USER",
+            entityId: userId,
+            before: { roles: before },
+            after: { roles: [...before, roleId].sort() },
+          });
+          return true;
+        },
+        { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
+      );
     } catch (error) {
       if (error instanceof RbacException) throw error;
       this.logger.error(
@@ -346,43 +434,53 @@ export class RbacService {
     assertUuidField(actorId, "actorId");
     let changed: boolean;
     try {
-      changed = await this.prisma.$transaction(async (tx) => {
-        const locked = await tx.$queryRaw<{ id: string }[]>`
-          SELECT id FROM users WHERE id = ${userId}::uuid FOR UPDATE`;
-        if (locked.length === 0) {
-          throw RbacException.notFound();
-        }
-        const role = await tx.role.findUnique({
-          where: { id: roleId },
-          select: { id: true },
-        });
-        if (role === null) {
-          throw RbacException.roleNotFound();
-        }
-        const existing = await tx.userRole.findUnique({
-          where: { userId_roleId: { userId, roleId } },
-        });
-        if (existing === null) {
-          return false;
-        }
-        const beforeRows = await tx.userRole.findMany({
-          where: { userId },
-          select: { roleId: true },
-        });
-        const before = beforeRows.map((r) => r.roleId).sort();
-        await tx.userRole.delete({
-          where: { userId_roleId: { userId, roleId } },
-        });
-        await this.audit.record(tx, {
-          actorId,
-          action: "user.roles_removed",
-          entityType: "USER",
-          entityId: userId,
-          before: { roles: before },
-          after: { roles: before.filter((id) => id !== roleId) },
-        });
-        return true;
-      });
+      changed = await this.prisma.$transaction(
+        async (tx) => {
+          // Guard (b) — M06-08, protocol §5A.2: lock the ROLE row
+          // first (the shared serialization point), then the user row.
+          // The flag is read from the locked role row.
+          const lockedRole = await lockRoleRow(tx, roleId);
+          if (lockedRole === null) {
+            throw RbacException.roleNotFound();
+          }
+          const locked = await tx.$queryRaw<{ id: string }[]>`
+            SELECT id FROM users WHERE id = ${userId}::uuid FOR UPDATE`;
+          if (locked.length === 0) {
+            throw RbacException.notFound();
+          }
+          const existing = await tx.userRole.findUnique({
+            where: { userId_roleId: { userId, roleId } },
+          });
+          if (existing === null) {
+            return false;
+          }
+          // Block only when removing the Super Admin role from the
+          // LAST active Super Admin (G-02 A: active-only count,
+          // target excluded). A blocked attempt writes no audit row
+          // (G-06 A) — the throw below aborts before any write.
+          if (lockedRole.isSuperAdmin) {
+            await assertNotLastSuperAdminRemoval(tx, userId);
+          }
+          const beforeRows = await tx.userRole.findMany({
+            where: { userId },
+            select: { roleId: true },
+          });
+          const before = beforeRows.map((r) => r.roleId).sort();
+          await tx.userRole.delete({
+            where: { userId_roleId: { userId, roleId } },
+          });
+          await this.audit.record(tx, {
+            actorId,
+            action: "user.roles_removed",
+            entityType: "USER",
+            entityId: userId,
+            before: { roles: before },
+            after: { roles: before.filter((id) => id !== roleId) },
+          });
+          return true;
+        },
+        { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
+      );
     } catch (error) {
       if (error instanceof RbacException) throw error;
       this.logger.error(
