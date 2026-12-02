@@ -13,16 +13,16 @@ Wireframe, Admin Dashboard, UI/UX Research).
 | M00 | 7 — DONE 7/7 |
 | M01 | 7 — DONE 7/7 |
 | M02 | 8 — DONE 5/8, BACKLOG 3/8 |
-| M03 | 10 — DONE 1/10, BACKLOG 9/10 |
+| M03 | 10 — DONE 2/10, BACKLOG 8/10 |
 | M04 | 9 — BACKLOG 9/9 |
 | M05 | 10 — BACKLOG 10/10 |
-| M06 | 9 — DONE 4/9, BACKLOG 5/9 |
+| M06 | 9 — DONE 6/9, BACKLOG 3/9 |
 | M07 | 10 — BACKLOG 9/10, BLOCKED 1/10 (M07-05) |
 | M08 | 9 — BACKLOG 9/9 |
 | M09 | 10 — BACKLOG 10/10 |
-| DONE | 24 (M00 7 + M01 7 + M02-01 + M02-02 + M02-03 + M02-05 + M02-06 + M03-01 + M06-02 + M06-03 + M06-04 + M06-05) |
+| DONE | 27 (M00 7 + M01 7 + M02-01 + M02-02 + M02-03 + M02-05 + M02-06 + M03-01 + M03-02 + M06-02 + M06-03 + M06-04 + M06-05 + M06-07 + M06-08) |
 | IN_PROGRESS | 0 |
-| BACKLOG | 64 |
+| BACKLOG | 61 |
 | BLOCKED | 1 (M07-05) |
 
 ### ISSUE-01 — Mâu thuẫn tổng số task: 87 hay 89? — ĐÃ QUYẾT ĐỊNH (89)
@@ -128,12 +128,12 @@ chưa chốt nhưng không chặn thiết kế).
 | M02-07 | CI/CD | GitHub Actions: typecheck/lint/test/build trên mỗi push; nối tiếp CI đã có từ M00 | High | M00-06; D-05 | BACKLOG |
 | M02-08 | Môi trường Dev → Staging → Production + backup | Môi trường 3 tầng; backup tự động + quy trình restore (NFR-015) | High | M02-07; D-05 | BACKLOG |
 
-## 5. M03 — Product Catalog & Search (tuần 5–8) — DONE 1/10, BACKLOG 9/10
+## 5. M03 — Product Catalog & Search (tuần 5–8) — DONE 2/10, BACKLOG 8/10
 
 | Task | Tên | Mục tiêu / Phạm vi | Priority | Phụ thuộc | Trạng thái |
 | --- | --- | --- | --- | --- | --- |
 | M03-01 | Products CRUD (admin) | CRUD sản phẩm (FR-042; status DRAFT/PUBLISHED/HIDDEN; soft delete) + NỀN TẢNG UI DÙNG CHUNG (G-05, quyết định ChatGPT 26/11/2026): cài Tailwind config + tokens M01-06 vào @seecarauto/ui (package đã có từ M00), dựng primitive Button/Input/Modal/Toast/Tooltip (system font fallback, chưa chốt D-07) — dựng nền tảng TRƯỚC, sau đó mới triển khai UI CRUD | Critical | M02-01, M02-05, M02-06; M01-06 (tokens/design system cho nền tảng UI) | DONE — final closure ACCEPTED 29/11/2026 (commit 6df5934, docs-only) |
-| M03-02 | Categories + brands | CRUD danh mục (FR-015) + thương hiệu (FR-016); slug/redirect/delete (FR-017 → FR-020); phần UI dùng nền tảng M03-01 (G-05 — chỉ dùng tokens/components sau khi nền tảng sẵn sàng; phần backend/API không phụ thuộc nền tảng vẫn chuẩn bị được) | Critical | M02-01; M03-01 (nền tảng UI — phần UI) | BACKLOG |
+| M03-02 | Categories + brands | CRUD danh mục (FR-015) + thương hiệu (FR-016); slug/redirect/delete (FR-017 → FR-020); phần UI dùng nền tảng M03-01 (G-05 — chỉ dùng tokens/components sau khi nền tảng sẵn sàng; phần backend/API không phụ thuộc nền tảng vẫn chuẩn bị được) | Critical | M02-01; M03-01 (nền tảng UI — phần UI) | DONE — Step 4 ACCEPTED 02/12/2026 ~13:00–13:06 (báo cáo tổng hợp; Steps 0–3 ACCEPTED: Step 0 Rev 01 b9c1feb, Step 1 af2fde5, Step 2 Rev 01 33695c2, Step 3 ceecc63; battery: unit 361, enforcement 66, products 37, regression 156, swagger 18, catbrand 47, full e2e 504, admin 326; crosscheck 179/179; F-01 đã quyết — KHÔNG sửa code, giữ RESTRICT hiện tại; brief-record SHA trong git log) |
 | M03-03 | SKU + product_identifiers (OEM codes) | 1 SKU nội bộ/sản phẩm + 4 loại mã khác (PART/OEM/Manufacturer/Alternate); chuẩn hóa + tìm chính xác, không fuzzy mạnh trên OEM (FR-035/FR-036) | Critical | M02-01 | BACKLOG |
 | M03-04 | Product images | Upload/sắp xếp/xóa ảnh sản phẩm (qua M02-04); ảnh chính + thứ tự hiển thị | High | M02-04, M03-01 | BACKLOG |
 | M03-05 | Product specifications | Trường spec key/value (P1, PD-07); bộ lọc theo spec (FR-013 P1) | Medium | M02-01; PD-07 | BACKLOG |
@@ -172,7 +172,7 @@ chưa chốt nhưng không chặn thiết kế).
 | M05-09 | Inventory (stock status; P1 quantity) | Hiển thị trạng thái kho P0 (IN_STOCK/OUT_OF_STOCK, FR-011); số lượng tồn là P1 (BR-012/AC-19) | High | M03-01 | BACKLOG |
 | M05-10 | Promotions (P1) | Khuyến mãi (FR-059, P1) | Medium | M05-03 | BACKLOG |
 
-## 8. M06 — Admin & Dynamic RBAC (tuần 10–13) — DONE 5/9, BACKLOG 4/9
+## 8. M06 — Admin & Dynamic RBAC (tuần 10–13) — DONE 6/9, BACKLOG 3/9
 
 | Task | Tên | Mục tiêu / Phạm vi | Priority | Phụ thuộc | Trạng thái |
 | --- | --- | --- | --- | --- | --- |
