@@ -150,6 +150,39 @@ describe("query classification — code path vs name path (FIX-S2-R01-01, FR-034
     expect(result.meta.total).toBe(1);
   });
 
+  it("raw fallback on page 2 returns the raw response's page 2 (FIX-S2-R01-01 condition)", async () => {
+    const { service, prismaFindMany, meiliSearch } = buildService();
+    const page2Hit = fakeHit({ name: "Bơm nước 2020", slug: "bom-nuoc-2020" });
+    meiliSearch
+      .mockResolvedValueOnce({ hits: [], estimatedTotalHits: 0 })
+      .mockResolvedValueOnce({ hits: [page2Hit], estimatedTotalHits: 2 });
+    prismaFindMany.mockResolvedValue([fakeHydrateRow()]);
+    const result = await service.search({
+      q: "bơm nước 2020",
+      page: 2,
+      limit: 1,
+    });
+    expect(meiliSearch).toHaveBeenCalledTimes(2);
+    expect(meiliSearch).toHaveBeenNthCalledWith(
+      1,
+      "BƠMNƯỚC2020",
+      expect.objectContaining({ offset: 1, limit: 1 }),
+    );
+    expect(meiliSearch).toHaveBeenNthCalledWith(
+      2,
+      "bơm nước 2020",
+      expect.objectContaining({ offset: 1, limit: 1 }),
+    );
+    // Both calls keep the same filter/sort/offset/limit — only the query differs.
+    expect(meiliSearch.mock.calls[0][1]).toEqual(meiliSearch.mock.calls[1][1]);
+    expect(result.data).toHaveLength(1);
+    expect(result.data[0].name).toBe("Bơm nước 2020");
+    expect(result.data[0].matchType).toBe("NAME");
+    expect(result.meta.page).toBe(2);
+    expect(result.meta.total).toBe(2);
+    expect(result.meta.totalPages).toBe(2);
+  });
+
   it("digit-free multi-word name also falls back when the normalized form matches nothing", async () => {
     const { service, prismaFindMany, meiliSearch } = buildService();
     meiliSearch
