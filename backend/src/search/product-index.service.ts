@@ -1,6 +1,7 @@
 import { Injectable, Logger } from "@nestjs/common";
 import { PrismaService } from "../prisma/prisma.service";
 import { MeilisearchService } from "./meilisearch.service";
+import { SearchCacheService } from "./search-cache.service";
 import {
   isIndexable,
   toProductDocument,
@@ -39,6 +40,7 @@ export class ProductIndexService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly search: MeilisearchService,
+    private readonly searchCache: SearchCacheService,
   ) {}
 
   private async findProduct(
@@ -135,6 +137,10 @@ export class ProductIndexService {
       upserted += docs.length;
     }
     this.logger.log(`Rebuild finished: ${upserted}/${total} products indexed.`);
+    // The whole index changed — invalidate the whole `search` cache
+    // module (M03-08, Q-04 — shared invalidation point; never throws,
+    // so a failed invalidation does not fail the rebuild).
+    await this.searchCache.invalidateSearchCache();
     return { total, upserted };
   }
 }

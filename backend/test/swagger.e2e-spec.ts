@@ -231,6 +231,111 @@ describe("Swagger env-gating (M06-05 Step 2A, D-2)", () => {
       );
     });
 
+    it("GET /api/docs-json contains the 2 M03-08 operations (AC-19)", async () => {
+      const res = await request(app.getHttpServer())
+        .get("/api/docs-json")
+        .expect(200);
+      const paths = res.body.paths as Record<string, Record<string, unknown>>;
+      // docs-json paths carry the full /api/v1 prefix (unlike the
+      // server-relative keys in docs/api/openapi.yaml).
+      expect(paths["/api/v1/search"]).toBeDefined();
+      expect(paths["/api/v1/search"].get).toBeDefined();
+      expect(paths["/api/v1/search/suggest"]).toBeDefined();
+      expect(paths["/api/v1/search/suggest"].get).toBeDefined();
+    });
+
+    it("GET /api/docs-json: the 2 M03-08 operations carry the full Stage 1 response set (FIX-04)", async () => {
+      const res = await request(app.getHttpServer())
+        .get("/api/docs-json")
+        .expect(200);
+      const paths = res.body.paths as Record<string, Record<string, any>>;
+      // Assert RESPONSE KEYS in the generated Swagger JSON (from the
+      // controller @ApiResponse decorators), not just route existence.
+      const search = paths["/api/v1/search"].get;
+      expect(Object.keys(search.responses).sort()).toEqual([
+        "200",
+        "400",
+        "429",
+        "503",
+      ]);
+      const suggest = paths["/api/v1/search/suggest"].get;
+      expect(Object.keys(suggest.responses).sort()).toEqual([
+        "200",
+        "400",
+        "429",
+        "503",
+      ]);
+    });
+
+    it("GET /api/docs-json: 429 carries all 4 headers, 503 carries only Retry-After (FIX-04)", async () => {
+      const res = await request(app.getHttpServer())
+        .get("/api/docs-json")
+        .expect(200);
+      const paths = res.body.paths as Record<string, Record<string, any>>;
+      // Assert DESCRIPTION + headers STRUCTURE/VALUES in the generated
+      // Swagger JSON — existence of the response key alone did not
+      // catch a description-only Retry-After (M03-03 Rev 02 lesson).
+      // Convention (API_SPEC §16, FIX-04): Retry-After is mandatory on
+      // 429 AND 503; the 3 X-RateLimit-* headers are returned only when
+      // the request was actually rate-limited, so 503 must NOT carry
+      // them.
+      const expectHeader = (
+        headers: Record<string, any> | undefined,
+        name: string,
+        expectedDescription: string,
+        expectedExample: string,
+      ) => {
+        const header = headers?.[name];
+        expect(header).toBeDefined();
+        expect(header.description).toBe(expectedDescription);
+        expect(header.schema?.type).toBe("string");
+        expect(header.schema?.example).toBe(expectedExample);
+      };
+      const expectRateLimitHeaders = (responses: Record<string, any>) => {
+        expect(responses["429"].description).toBe(
+          "Vượt rate limit tìm kiếm (60 lần/phút/IP, kèm header Retry-After + X-RateLimit-*)",
+        );
+        expectHeader(
+          responses["429"].headers,
+          "Retry-After",
+          "Số giây nên chờ trước khi thử lại",
+          "60",
+        );
+        expectHeader(
+          responses["429"].headers,
+          "X-RateLimit-Limit",
+          "Giới hạn request/phút cho endpoint này",
+          "60",
+        );
+        expectHeader(
+          responses["429"].headers,
+          "X-RateLimit-Remaining",
+          "Số request còn lại trong cửa sổ hiện tại",
+          "59",
+        );
+        expectHeader(
+          responses["429"].headers,
+          "X-RateLimit-Reset",
+          "Thời điểm Unix (giây) khi cửa sổ giới hạn được đặt lại",
+          "1764662400",
+        );
+        expect(responses["503"].description).toBe(
+          "Meilisearch tạm thời không khả dụng (kèm header Retry-After)",
+        );
+        expect(Object.keys(responses["503"].headers ?? {}).sort()).toEqual([
+          "Retry-After",
+        ]);
+        expectHeader(
+          responses["503"].headers,
+          "Retry-After",
+          "Số giây nên chờ trước khi thử lại (mặc định 5)",
+          "5",
+        );
+      };
+      expectRateLimitHeaders(paths["/api/v1/search"].get.responses);
+      expectRateLimitHeaders(paths["/api/v1/search/suggest"].get.responses);
+    });
+
     it("GET /api/docs-yaml → 200 YAML", async () => {
       await request(app.getHttpServer())
         .get("/api/docs-yaml")
