@@ -6,17 +6,20 @@
  * built from `useAdminAuth()` token (see AdminShell for the pattern).
  * All paths follow the B2-accepted contract (`/api/v1/admin/products`).
  *
- * Category/brand filter options: there is NO categories/brands list
- * endpoint yet (M03-02 owns `GET /categories` + `GET /brands`). The only
- * API-backed source of categories/brands is the admin list itself, whose
- * items carry `brand: {id, name, slug}` + `category: {id, name, slug}` —
- * so `fetchProductOptions` derives the distinct options from one
- * `limit=100` admin-list call. Known limit: with more than 100 products
- * the option lists may be incomplete; the real fix is the M03-02 list
- * endpoints (recorded in the B3 report, not silently worked around).
+ * Category/brand filter options come from the M03-02 admin list
+ * endpoints (`GET /api/v1/admin/categories` + `/api/v1/admin/brands`,
+ * limit=100 each) — this closes M03-01 R-01. The previous workaround
+ * (deriving distinct options from one `limit=100` admin products list)
+ * is gone: a category/brand with no product yet now still appears in
+ * the form options.
  */
 
 import type { ApiClient, ApiError } from "./api-client";
+import { listAdminBrands, type AdminBrandSummary } from "./brands-api";
+import {
+  listAdminCategories,
+  type AdminCategorySummary,
+} from "./categories-api";
 
 export interface BrandSummary {
   id: string;
@@ -245,41 +248,30 @@ export async function deleteProduct(
 }
 
 export interface ProductOptions {
-  categories: CategorySummary[];
-  brands: BrandSummary[];
+  categories: AdminCategorySummary[];
+  brands: AdminBrandSummary[];
 }
 
-/** Distinct categories/brands seen in admin-list items (see module doc). */
-export function collectProductOptions(
-  items: AdminProductSummary[],
-): ProductOptions {
-  const categories = new Map<string, CategorySummary>();
-  const brands = new Map<string, BrandSummary>();
-  for (const item of items) {
-    if (!categories.has(item.category.slug)) {
-      categories.set(item.category.slug, item.category);
-    }
-    if (!brands.has(item.brand.slug)) {
-      brands.set(item.brand.slug, item.brand);
-    }
-  }
-  const byName = (a: { name: string }, b: { name: string }) =>
-    a.name.localeCompare(b.name, "vi");
-  return {
-    categories: [...categories.values()].sort(byName),
-    brands: [...brands.values()].sort(byName),
-  };
-}
-
-/** One `limit=100` admin-list call, then distinct options (see module doc). */
+/**
+ * Category/brand options from the M03-02 admin list endpoints
+ * (M03-02 Step 3 — closes M03-01 R-01). One `limit=100` call per
+ * endpoint, sorted by name (Vietnamese collation). A category/brand
+ * with no product yet is included — the old products-list workaround
+ * could never see it.
+ */
 export async function fetchProductOptions(
   client: ApiClient,
 ): Promise<ProductOptions> {
-  const result = await listAdminProducts(client, {
-    limit: 100,
-    sort: "newest",
-  });
-  return collectProductOptions(result.data);
+  const [categories, brands] = await Promise.all([
+    listAdminCategories(client, { limit: 100 }),
+    listAdminBrands(client, { limit: 100 }),
+  ]);
+  const byName = (a: { name: string }, b: { name: string }) =>
+    a.name.localeCompare(b.name, "vi");
+  return {
+    categories: [...categories.data].sort(byName),
+    brands: [...brands.data].sort(byName),
+  };
 }
 
 /** `ApiError.details` → field → message, for inline form errors. */

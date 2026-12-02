@@ -3,7 +3,6 @@ import type { ApiClient } from "./api-client";
 import { ApiError } from "./api-client";
 import {
   buildListQuery,
-  collectProductOptions,
   createProduct,
   deleteProduct,
   fetchProductOptions,
@@ -79,9 +78,7 @@ describe("products API calls", () => {
     const detail = { id: "abc", name: "X" };
     const get = vi.fn().mockResolvedValue({ data: detail });
     const client = mockClient({ get });
-    await expect(
-      getAdminProduct(client, "abc"),
-    ).resolves.toEqual(detail);
+    await expect(getAdminProduct(client, "abc")).resolves.toEqual(detail);
     expect(get).toHaveBeenCalledWith("/api/v1/admin/products/abc");
   });
 
@@ -123,50 +120,76 @@ describe("products API calls", () => {
   });
 });
 
-describe("collectProductOptions / fetchProductOptions", () => {
-  it("dedupes categories/brands by slug and sorts by name", () => {
-    const options = collectProductOptions([
-      summary({}),
-      summary({
-        id: "22222222-2222-4222-8222-222222222222",
-        brand: { id: "b2", name: "Honda", slug: "honda" },
-        category: { id: "c2", name: "Má phanh", slug: "ma-phanh" },
-      }),
-      summary({
-        id: "33333333-3333-4333-8333-333333333333",
-        brand: { id: "b1", name: "Toyota", slug: "toyota" },
-        category: { id: "c1", name: "Lọc dầu", slug: "loc-dau" },
-      }),
-    ]);
-    expect(options.categories).toEqual([
-      { id: "c1", name: "Lọc dầu", slug: "loc-dau" },
-      { id: "c2", name: "Má phanh", slug: "ma-phanh" },
-    ]);
-    expect(options.brands).toEqual([
-      { id: "b2", name: "Honda", slug: "honda" },
-      { id: "b1", name: "Toyota", slug: "toyota" },
-    ]);
-  });
-
-  it("fetchProductOptions calls the admin list once with limit=100", async () => {
-    const get = vi.fn().mockResolvedValue({ data: [summary({})], meta: {} });
+describe("fetchProductOptions (M03-02 Step 3 — closes M03-01 R-01)", () => {
+  it("calls the two admin list endpoints with limit=100 and sorts by name", async () => {
+    const get = vi.fn(async (path: string) => {
+      if (path.startsWith("/api/v1/admin/categories")) {
+        return {
+          data: [
+            {
+              id: "c2",
+              name: "Má phanh",
+              slug: "ma-phanh",
+              parentId: null,
+              displayOrder: 0,
+              isVisible: true,
+            },
+            {
+              id: "c1",
+              name: "Lọc dầu",
+              slug: "loc-dau",
+              parentId: null,
+              displayOrder: 0,
+              isVisible: true,
+            },
+          ],
+          meta: { total: 2 },
+        };
+      }
+      if (path.startsWith("/api/v1/admin/brands")) {
+        return {
+          data: [
+            {
+              id: "b1",
+              name: "Toyota",
+              slug: "toyota",
+              logoUrl: null,
+              description: null,
+              isVisible: true,
+            },
+          ],
+          meta: { total: 1 },
+        };
+      }
+      throw new Error(`unexpected path: ${path}`);
+    }) as unknown as ApiClient["get"];
     const client = mockClient({ get });
     const options = await fetchProductOptions(client);
-    expect(get).toHaveBeenCalledWith(
-      "/api/v1/admin/products?sort=newest&limit=100",
+    expect(get).toHaveBeenCalledWith("/api/v1/admin/categories?limit=100");
+    expect(get).toHaveBeenCalledWith("/api/v1/admin/brands?limit=100");
+    expect(get).not.toHaveBeenCalledWith(
+      expect.stringContaining("/api/v1/admin/products"),
     );
-    expect(options.categories).toHaveLength(1);
-    expect(options.brands).toHaveLength(1);
+    expect(options.categories.map((c) => c.name)).toEqual([
+      "Lọc dầu",
+      "Má phanh",
+    ]);
+    expect(options.brands.map((b) => b.name)).toEqual(["Toyota"]);
   });
 });
 
 describe("mapApiErrorToFieldErrors", () => {
   it("maps details field -> message, keeps the first message per field", () => {
-    const error = new ApiError(400, "VALIDATION_ERROR", "Dữ liệu không hợp lệ.", [
-      { field: "name", code: "IS_NOT_EMPTY", message: "Tên là bắt buộc." },
-      { field: "sku", code: "SKU_DUPLICATE", message: "SKU đã tồn tại." },
-      { code: "VALIDATION_ERROR", message: "Chung." },
-    ]);
+    const error = new ApiError(
+      400,
+      "VALIDATION_ERROR",
+      "Dữ liệu không hợp lệ.",
+      [
+        { field: "name", code: "IS_NOT_EMPTY", message: "Tên là bắt buộc." },
+        { field: "sku", code: "SKU_DUPLICATE", message: "SKU đã tồn tại." },
+        { code: "VALIDATION_ERROR", message: "Chung." },
+      ],
+    );
     expect(mapApiErrorToFieldErrors(error)).toEqual({
       name: "Tên là bắt buộc.",
       sku: "SKU đã tồn tại.",
@@ -175,7 +198,9 @@ describe("mapApiErrorToFieldErrors", () => {
 
   it("returns {} when there are no details", () => {
     expect(
-      mapApiErrorToFieldErrors(new ApiError(403, "FORBIDDEN", "Không có quyền.")),
+      mapApiErrorToFieldErrors(
+        new ApiError(403, "FORBIDDEN", "Không có quyền."),
+      ),
     ).toEqual({});
   });
 });

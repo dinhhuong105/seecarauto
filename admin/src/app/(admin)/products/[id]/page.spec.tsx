@@ -57,35 +57,62 @@ const DETAIL = {
   seo: { title: null, description: null, canonical: null },
 };
 
-const OPTIONS_RESPONSE = {
+// M03-02 Step 3: fetchProductOptions now reads the two admin list
+// endpoints (GET /api/v1/admin/categories + /api/v1/admin/brands), not
+// the old single admin-products call — these are the shapes it expects.
+const CATEGORIES_OPTIONS_RESPONSE = {
   data: [
     {
-      id: PRODUCT_ID,
-      sku: "TEST-SKU-1",
-      name: "Lọc dầu Toyota",
-      slug: "loc-dau-toyota",
-      brand: { id: "b1", name: "Toyota", slug: "toyota" },
-      category: { id: "c1", name: "Lọc dầu", slug: "loc-dau" },
-      price: 550000,
-      availabilityStatus: "IN_STOCK",
-      imageUrl: null,
-      status: "DRAFT",
+      id: "c1",
+      name: "Lọc dầu",
+      slug: "loc-dau",
+      parentId: null,
+      displayOrder: 0,
+      isVisible: true,
     },
     {
-      id: "22222222-2222-4222-8222-222222222222",
-      sku: "TEST-SKU-2",
-      name: "Má phanh Honda",
-      slug: "ma-phanh-honda",
-      brand: { id: "b2", name: "Honda", slug: "honda" },
-      category: { id: "c2", name: "Má phanh", slug: "ma-phanh" },
-      price: 1200000,
-      availabilityStatus: "OUT_OF_STOCK",
-      imageUrl: null,
-      status: "PUBLISHED",
+      id: "c2",
+      name: "Má phanh",
+      slug: "ma-phanh",
+      parentId: null,
+      displayOrder: 1,
+      isVisible: true,
     },
   ],
-  meta: { page: 1, limit: 100, total: 2, totalPages: 1, draftCount: 1 },
+  meta: { page: 1, limit: 100, total: 2, totalPages: 1 },
 };
+
+const BRANDS_OPTIONS_RESPONSE = {
+  data: [
+    {
+      id: "b1",
+      name: "Toyota",
+      slug: "toyota",
+      logoUrl: null,
+      description: null,
+      isVisible: true,
+    },
+    {
+      id: "b2",
+      name: "Honda",
+      slug: "honda",
+      logoUrl: null,
+      description: null,
+      isVisible: true,
+    },
+  ],
+  meta: { page: 1, limit: 100, total: 2, totalPages: 1 },
+};
+
+function optionsResponse(url: string) {
+  if (url.includes("/api/v1/admin/categories?limit=100")) {
+    return jsonResponse(200, CATEGORIES_OPTIONS_RESPONSE);
+  }
+  if (url.includes("/api/v1/admin/brands?limit=100")) {
+    return jsonResponse(200, BRANDS_OPTIONS_RESPONSE);
+  }
+  return null;
+}
 
 const ALL_PERMISSIONS = [
   "products.view",
@@ -130,7 +157,8 @@ describe("EditProductPage", () => {
     deleteImpl?: () => { status: number; body: unknown },
   ) {
     const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
-      if (url.includes("limit=100")) return jsonResponse(200, OPTIONS_RESPONSE);
+      const options = optionsResponse(url);
+      if (options) return options;
       if (init?.method === "PATCH") {
         const result: { status: number; body: unknown } = patchImpl
           ? patchImpl(JSON.parse((init.body as string) ?? "{}"))
@@ -225,8 +253,10 @@ describe("EditProductPage", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (url: string) => {
-        if (url.includes("limit=100"))
-          return jsonResponse(200, OPTIONS_RESPONSE);
+        if (url.includes("limit=100")) {
+          const options = optionsResponse(url);
+          if (options) return options;
+        }
         return jsonResponse(404, {
           statusCode: 404,
           message: "Không tìm thấy sản phẩm.",

@@ -27,6 +27,12 @@ export class ApiError extends Error {
    * Error Catalog §9/§10. Absent for every other error.
    */
   readonly retryAfter?: number;
+  /**
+   * Slug the server suggests when an explicit slug collides
+   * (409 SLUG_DUPLICATE, Error Catalog §5 — M03-02 GAP-03 A).
+   * Absent for every other error.
+   */
+  readonly suggestedSlug?: string;
 
   constructor(
     status: number,
@@ -34,6 +40,7 @@ export class ApiError extends Error {
     message: string,
     details?: ApiErrorDetail[],
     retryAfter?: number,
+    suggestedSlug?: string,
   ) {
     super(message);
     this.name = "ApiError";
@@ -41,6 +48,7 @@ export class ApiError extends Error {
     this.code = code;
     this.details = details;
     this.retryAfter = retryAfter;
+    this.suggestedSlug = suggestedSlug;
   }
 }
 
@@ -117,7 +125,11 @@ function toApiError(status: number, body: unknown): ApiError {
       Number.isFinite(envelope.retryAfter)
         ? envelope.retryAfter
         : undefined;
-    return new ApiError(status, code, message, details, retryAfter);
+    const suggestedSlug =
+      typeof envelope.suggestedSlug === "string" && envelope.suggestedSlug
+        ? envelope.suggestedSlug
+        : undefined;
+    return new ApiError(status, code, message, details, retryAfter, suggestedSlug);
   }
   return new ApiError(
     status,

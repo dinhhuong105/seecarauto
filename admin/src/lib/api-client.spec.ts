@@ -207,4 +207,50 @@ describe("createApiClient", () => {
       retryAfter: undefined,
     });
   });
+
+  it("keeps suggestedSlug from a 409 SLUG_DUPLICATE envelope (M03-02 Step 3)", async () => {
+    fetchMock.mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          statusCode: 409,
+          message: "Đường dẫn này đã tồn tại, hệ thống gợi ý đường dẫn khác.",
+          error: "SLUG_DUPLICATE",
+          suggestedSlug: "dong-co-2",
+          details: [
+            { field: "slug", code: "DUPLICATE", message: "Slug đã tồn tại." },
+          ],
+        }),
+        { status: 409, headers: { "Content-Type": "application/json" } },
+      ),
+    );
+    const client = createApiClient({ baseUrl: "http://localhost:3002" });
+    await expect(client.post("/api/v1/categories", { name: "Động cơ" })).rejects.toMatchObject(
+      {
+        status: 409,
+        code: "SLUG_DUPLICATE",
+        suggestedSlug: "dong-co-2",
+      },
+    );
+  });
+
+  it("suggestedSlug is undefined when the error body has none", async () => {
+    fetchMock.mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          statusCode: 409,
+          message: "Danh mục còn 12 sản phẩm, cần chuyển sản phẩm trước khi xóa.",
+          error: "CATEGORY_HAS_PRODUCTS",
+        }),
+        { status: 409, headers: { "Content-Type": "application/json" } },
+      ),
+    );
+    const client = createApiClient({ baseUrl: "http://localhost:3002" });
+    await expect(
+      client.delete("/api/v1/categories/abc"),
+    ).rejects.toMatchObject({
+      status: 409,
+      code: "CATEGORY_HAS_PRODUCTS",
+      suggestedSlug: undefined,
+    });
+  });
 });

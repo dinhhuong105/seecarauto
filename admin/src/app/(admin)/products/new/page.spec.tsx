@@ -37,23 +37,62 @@ function jsonResponse(status: number, body: unknown) {
   };
 }
 
-const OPTIONS_RESPONSE = {
+// M03-02 Step 3: fetchProductOptions now reads the two admin list
+// endpoints (GET /api/v1/admin/categories + /api/v1/admin/brands), not
+// the old single admin-products call — these are the shapes it expects.
+const CATEGORIES_OPTIONS_RESPONSE = {
   data: [
     {
-      id: "11111111-1111-4111-8111-111111111111",
-      sku: "OPT-1",
-      name: "Sản phẩm mẫu",
-      slug: "san-pham-mau",
-      brand: { id: "b1", name: "Toyota", slug: "toyota" },
-      category: { id: "c1", name: "Lọc dầu", slug: "loc-dau" },
-      price: 550000,
-      availabilityStatus: "IN_STOCK",
-      imageUrl: null,
-      status: "DRAFT",
+      id: "c1",
+      name: "Lọc dầu",
+      slug: "loc-dau",
+      parentId: null,
+      displayOrder: 0,
+      isVisible: true,
+    },
+    {
+      id: "c2",
+      name: "Má phanh",
+      slug: "ma-phanh",
+      parentId: null,
+      displayOrder: 1,
+      isVisible: true,
     },
   ],
-  meta: { page: 1, limit: 100, total: 1, totalPages: 1, draftCount: 1 },
+  meta: { page: 1, limit: 100, total: 2, totalPages: 1 },
 };
+
+const BRANDS_OPTIONS_RESPONSE = {
+  data: [
+    {
+      id: "b1",
+      name: "Toyota",
+      slug: "toyota",
+      logoUrl: null,
+      description: null,
+      isVisible: true,
+    },
+    {
+      id: "b2",
+      name: "Honda",
+      slug: "honda",
+      logoUrl: null,
+      description: null,
+      isVisible: true,
+    },
+  ],
+  meta: { page: 1, limit: 100, total: 2, totalPages: 1 },
+};
+
+function optionsResponse(url: string) {
+  if (url.includes("/api/v1/admin/categories?limit=100")) {
+    return jsonResponse(200, CATEGORIES_OPTIONS_RESPONSE);
+  }
+  if (url.includes("/api/v1/admin/brands?limit=100")) {
+    return jsonResponse(200, BRANDS_OPTIONS_RESPONSE);
+  }
+  return null;
+}
 
 const CREATED = {
   id: "99999999-9999-4999-8999-999999999999",
@@ -118,7 +157,8 @@ describe("NewProductPage (create)", () => {
     postImpl?: (body: unknown) => { status: number; body: unknown },
   ) {
     const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
-      if (url.includes("limit=100")) return jsonResponse(200, OPTIONS_RESPONSE);
+      const options = optionsResponse(url);
+      if (options) return options;
       if (init?.method === "POST") {
         const result: { status: number; body: unknown } = postImpl
           ? postImpl(JSON.parse((init.body as string) ?? "{}"))
