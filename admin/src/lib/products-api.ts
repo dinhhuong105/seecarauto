@@ -46,6 +46,34 @@ export interface AdminProductSummary {
   status: string;
 }
 
+export type IdentifierType =
+  | "OEM_NUMBER"
+  | "MANUFACTURER_PART_NUMBER"
+  | "PART_NUMBER"
+  | "ALTERNATE_NUMBER";
+
+/** Distinct Vietnamese labels for the 4 identifier types (M03-03 FIX-S3-05). */
+export const IDENTIFIER_TYPE_LABELS: Record<IdentifierType, string> = {
+  OEM_NUMBER: "Mã OEM",
+  MANUFACTURER_PART_NUMBER: "Mã phụ tùng nhà sản xuất (MPN)",
+  PART_NUMBER: "Mã phụ tùng",
+  ALTERNATE_NUMBER: "Mã thay thế",
+};
+
+/**
+ * POST /api/v1/products/{productId}/identifiers body (M03-03 Stage 1 /
+ * Step 2 contract). Issuer fields are sent ONLY when they fit the type
+ * (PD-04 matrix): OEM_NUMBER → issuingMakeId, MANUFACTURER_PART_NUMBER
+ * → issuingBrandId, PART_NUMBER / ALTERNATE_NUMBER → neither.
+ */
+export interface CreateIdentifierInput {
+  type: IdentifierType;
+  value: string;
+  issuingMakeId?: string;
+  issuingBrandId?: string;
+  isPrimary?: boolean;
+}
+
 export interface ProductIdentifier {
   id: string;
   productId: string;
@@ -245,6 +273,77 @@ export async function deleteProduct(
   productId: string,
 ): Promise<void> {
   await client.delete<void>(`/api/v1/admin/products/${productId}`);
+}
+
+/**
+ * Add one identifier (M03-03 Step 2, AC-16). Contract path — NOT
+ * /admin/products/... — POST /api/v1/products/{productId}/identifiers,
+ * 201 `{ data: ProductIdentifier }`, permission products.update.
+ * `isPrimary: true` demotes the previous primary of the same type
+ * server-side, in the same transaction.
+ */
+export async function addProductIdentifier(
+  client: ApiClient,
+  productId: string,
+  input: CreateIdentifierInput,
+): Promise<ProductIdentifier> {
+  const result = await client.post<{ data: ProductIdentifier }>(
+    `/api/v1/products/${productId}/identifiers`,
+    input,
+  );
+  return result.data;
+}
+
+/**
+ * Delete one identifier (M03-03 Step 2, AC-17). DELETE
+ * /api/v1/products/{productId}/identifiers/{identifierId}, 204, no body.
+ * Deleting a primary promotes nothing (D-05).
+ */
+export async function deleteProductIdentifier(
+  client: ApiClient,
+  productId: string,
+  identifierId: string,
+): Promise<void> {
+  await client.delete<void>(
+    `/api/v1/products/${productId}/identifiers/${identifierId}`,
+  );
+}
+
+/**
+ * Friendly Vietnamese message for an identifier-mutation failure
+ * (M03-03 AC-20.4). The server's own detail message is already
+ * Vietnamese and specific ("Mã định danh này đã tồn tại trên sản phẩm.")
+ * — use it verbatim when present. Fallbacks below are only for
+ * responses without details, keyed by detail code / HTTP status.
+ */
+const IDENTIFIER_DETAIL_FALLBACKS: Record<string, string> = {
+  INVALID_FORMAT:
+    "Mã không hợp lệ — mã chỉ gồm dấu phân cách hoặc rỗng sau khi chuẩn hóa.",
+  DUPLICATE_IDENTIFIER: "Mã định danh này đã tồn tại.",
+  INVALID_ISSUER: "Hãng hoặc thương hiệu phát hành không phù hợp với loại mã.",
+};
+
+export function identifierErrorMessage(error: ApiError): string {
+  const firstDetail = error.details?.[0];
+  if (firstDetail) {
+    if (firstDetail.message) return firstDetail.message;
+    const fallback = IDENTIFIER_DETAIL_FALLBACKS[firstDetail.code];
+    if (fallback) return fallback;
+  }
+  if (error.status === 403) return "Bạn không có quyền sửa sản phẩm.";
+  if (error.status === 404)
+    return "Sản phẩm hoặc mã định danh không còn tồn tại.";
+  if (error.status === 429) {
+    return error.retryAfter !== undefined
+      ? `Vượt giới hạn thao tác — thử lại sau ${error.retryAfter} giây.`
+      : "Vượt giới hạn thao tác — thử lại sau.";
+  }
+  if (error.status === 503) {
+    return error.retryAfter !== undefined
+      ? `Dịch vụ tạm thời không khả dụng — thử lại sau ${error.retryAfter} giây.`
+      : "Dịch vụ tạm thời không khả dụng — thử lại sau.";
+  }
+  return error.message;
 }
 
 export interface ProductOptions {

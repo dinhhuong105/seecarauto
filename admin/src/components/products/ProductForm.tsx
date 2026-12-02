@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { Button, Input, Select } from "@seecarauto/ui";
+import type { ApiClient } from "../../lib/api-client";
 import {
   AVAILABILITY_LABELS,
   PRODUCT_STATUS_LABELS,
@@ -13,6 +14,7 @@ import {
   type ProductStatus,
   type UpdateProductInput,
 } from "../../lib/products-api";
+import { ProductIdentifiers } from "./ProductIdentifiers";
 
 type TabId = "info" | "identifiers" | "images" | "fitments";
 
@@ -32,11 +34,14 @@ function isIntegerVnd(value: string): boolean {
 
 /**
  * Shared product form (M03-01 B3-02/B3-03, wireframe §4).
- * Only the Thông tin tab is a full form. Identifiers/Hình ảnh/Fitment
- * show data read from the existing API (edit mode) or a "Chưa triển
- * khai" state — no write forms, no fake endpoints, no M03-03/M03-04/M04
- * features. Form state lives here, above the tab panels, so switching
- * tabs never loses entered data (B3-AC-07).
+ * Only the Thông tin tab is a full form. Hình ảnh/Fitment show data
+ * read from the existing API (edit mode) or a "Chưa triển khai" state
+ * — no write forms, no fake endpoints, no M03-04/M04 features. The
+ * Identifiers tab is a full manager since M03-03 Step 3
+ * (ProductIdentifiers: add/delete + primary at add time, products.update
+ * required; without an apiClient it falls back to a read-only list).
+ * Form state lives here, above the tab panels, so switching tabs never
+ * loses entered data (B3-AC-07).
  *
  * Status behavior (FIX-B3-01 — the status dropdown is never a dead
  * control):
@@ -68,6 +73,7 @@ export function ProductForm({
   onClearFieldError,
   onClearFormError,
   onSubmit,
+  apiClient,
 }: {
   mode: "create" | "edit";
   initial?: ProductDetail | null;
@@ -83,6 +89,12 @@ export function ProductForm({
     input: CreateProductInput | UpdateProductInput,
     status: ProductStatus,
   ) => Promise<void>;
+  /**
+   * Identifier mutations go through this client (M03-03 Step 3). The
+   * edit page passes its client; create mode and callers without a
+   * client get a read-only identifiers list instead of a manager.
+   */
+  apiClient?: ApiClient | null;
 }) {
   const [activeTab, setActiveTab] = useState<TabId>("info");
   const [name, setName] = useState(initial?.name ?? "");
@@ -482,41 +494,21 @@ export function ProductForm({
       ) : null}
 
       {activeTab === "identifiers" ? (
-        <div role="tabpanel" className="mt-6">
-          {mode === "edit" && initial ? (
-            initial.identifiers.length > 0 ? (
-              <>
-                <p className="text-body-sm text-neutral-500">
-                  Mã định danh chỉ hiển thị — quản lý ở M03-03.
-                </p>
-                <ul className="mt-3 divide-y divide-neutral-200 rounded-md border border-neutral-200 bg-white">
-                  {initial.identifiers.map((identifier) => (
-                    <li key={identifier.id} className="px-4 py-3">
-                      <p className="font-medium text-neutral-900">
-                        {identifier.identifierType}:{" "}
-                        {identifier.identifierValue}
-                        {identifier.isPrimary ? " (chính)" : ""}
-                      </p>
-                      <p className="text-body-sm text-neutral-500">
-                        Chuẩn hóa: {identifier.normalizedValue}
-                      </p>
-                    </li>
-                  ))}
-                </ul>
-              </>
-            ) : (
-              <p className="text-body text-neutral-500">
-                Sản phẩm chưa có mã định danh. Mã định danh được quản lý ở
-                M03-03.
-              </p>
-            )
-          ) : (
+        mode === "edit" && initial ? (
+          <ProductIdentifiers
+            productId={initial.id}
+            initial={initial.identifiers}
+            brands={brands}
+            readOnly={readOnly}
+            apiClient={apiClient ?? null}
+          />
+        ) : (
+          <div role="tabpanel" className="mt-6">
             <p className="text-body text-neutral-500">
-              Chưa triển khai — mã định danh được thêm ở M03-03 sau khi tạo sản
-              phẩm.
+              Chưa triển khai — mã định danh được thêm sau khi tạo sản phẩm.
             </p>
-          )}
-        </div>
+          </div>
+        )
       ) : null}
 
       {activeTab === "images" ? (

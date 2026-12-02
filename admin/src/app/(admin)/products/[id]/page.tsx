@@ -56,7 +56,8 @@ export default function EditProductPage() {
     [token],
   );
 
-  const loadDetail = useCallback(async () => {    setLoading(true);
+  const loadDetail = useCallback(async () => {
+    setLoading(true);
     setLoadError(null);
     setLoadErrorCode(null);
     try {
@@ -258,6 +259,7 @@ export default function EditProductPage() {
             submitting={saving}
             fieldErrors={fieldErrors}
             formError={formError}
+            apiClient={apiClient}
             onClearFieldError={(field) =>
               setFieldErrors((current) => {
                 if (!(field in current)) return current;

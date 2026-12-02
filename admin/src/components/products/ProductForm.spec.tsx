@@ -214,6 +214,7 @@ describe("ProductForm (edit)", () => {
         status: ProductStatus,
       ) => Promise<void>;
       readOnly?: boolean;
+      apiClient?: import("../../lib/api-client").ApiClient;
     } = {},
   ) {
     const onSubmit = props.onSubmit ?? vi.fn().mockResolvedValue(undefined);
@@ -230,6 +231,7 @@ describe("ProductForm (edit)", () => {
         onClearFieldError={() => {}}
         onClearFormError={() => {}}
         onSubmit={onSubmit}
+        apiClient={props.apiClient}
       />,
     );
     return { onSubmit: onSubmit as ReturnType<typeof vi.fn> };
@@ -318,18 +320,36 @@ describe("ProductForm (edit)", () => {
     expect(onSubmit).toHaveBeenCalledWith({ status: "PUBLISHED" }, "PUBLISHED");
   });
 
-  it("Identifiers tab shows the product identifiers read-only, with no write inputs", async () => {
+  it("Identifiers tab without an apiClient shows the identifiers read-only, with no write inputs", async () => {
     const user = userEvent.setup();
     renderEdit(detail());
     await user.click(screen.getByRole("tab", { name: "Identifiers" }));
-    expect(screen.getByText(/OEM_NUMBER: 90915-YZZD1/)).toBeInTheDocument();
+    expect(screen.getByText(/Mã OEM: 90915-YZZD1/)).toBeInTheDocument();
     expect(screen.getByText(/\(chính\)/)).toBeInTheDocument();
-    expect(screen.getByText(/quản lý ở M03-03/)).toBeInTheDocument();
+    expect(screen.queryByText(/Chuẩn hóa/)).not.toBeInTheDocument();
     const tabpanel = screen.getByRole("tabpanel");
     expect(within(tabpanel).queryByRole("textbox")).not.toBeInTheDocument();
     expect(
       within(tabpanel).queryByRole("button", { name: /Thêm|Lưu/ }),
     ).not.toBeInTheDocument();
+  });
+
+  it("Identifiers tab with an apiClient renders the manager (add form)", async () => {
+    const user = userEvent.setup();
+    const apiClient = {
+      request: vi.fn(),
+      requestDetailed: vi.fn(),
+      get: vi.fn(),
+      post: vi.fn(),
+      patch: vi.fn(),
+      delete: vi.fn(),
+    } as unknown as import("../../lib/api-client").ApiClient;
+    renderEdit(detail(), { apiClient });
+    await user.click(screen.getByRole("tab", { name: "Identifiers" }));
+    expect(
+      screen.getByRole("button", { name: "Thêm mã định danh" }),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText("Giá trị mã")).toBeInTheDocument();
   });
 
   it("Images and Fitment tabs show the not-implemented state when empty", async () => {

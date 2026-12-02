@@ -2,11 +2,14 @@ import { describe, expect, it, vi } from "vitest";
 import type { ApiClient } from "./api-client";
 import { ApiError } from "./api-client";
 import {
+  addProductIdentifier,
   buildListQuery,
   createProduct,
   deleteProduct,
+  deleteProductIdentifier,
   fetchProductOptions,
   getAdminProduct,
+  identifierErrorMessage,
   listAdminProducts,
   mapApiErrorToFieldErrors,
   updateProduct,
@@ -117,6 +120,89 @@ describe("products API calls", () => {
     const client = mockClient({ delete: del });
     await expect(deleteProduct(client, "abc")).resolves.toBeUndefined();
     expect(del).toHaveBeenCalledWith("/api/v1/admin/products/abc");
+  });
+});
+
+describe("identifier API calls (M03-03 Step 3 — FIX-S3-01)", () => {
+  const PRODUCT_ID = "11111111-1111-4111-8111-111111111111";
+
+  it("addProductIdentifier POSTs the contract path (not /admin) and unwraps { data }", async () => {
+    const created = { id: "i9", identifierValue: "90915-YZZD1" };
+    const post = vi.fn().mockResolvedValue({ data: created });
+    const client = mockClient({ post });
+    const input = {
+      type: "OEM_NUMBER" as const,
+      value: "90915-YZZD1",
+      issuingMakeId: "22222222-2222-4222-8222-222222222222",
+      isPrimary: true,
+    };
+    await expect(
+      addProductIdentifier(client, PRODUCT_ID, input),
+    ).resolves.toEqual(created);
+    expect(post).toHaveBeenCalledWith(
+      `/api/v1/products/${PRODUCT_ID}/identifiers`,
+      input,
+    );
+  });
+
+  it("deleteProductIdentifier calls the contract DELETE path and resolves on 204", async () => {
+    const del = vi.fn().mockResolvedValue(undefined);
+    const client = mockClient({ delete: del });
+    await expect(
+      deleteProductIdentifier(client, PRODUCT_ID, "i1"),
+    ).resolves.toBeUndefined();
+    expect(del).toHaveBeenCalledWith(
+      `/api/v1/products/${PRODUCT_ID}/identifiers/i1`,
+    );
+  });
+});
+
+describe("identifierErrorMessage (M03-03 Step 3 — AC-20.4)", () => {
+  it("uses the server detail message verbatim when present", () => {
+    const err = new ApiError(400, "VALIDATION_ERROR", "Yêu cầu không hợp lệ.", [
+      {
+        code: "DUPLICATE_IDENTIFIER",
+        message: "Mã định danh này đã tồn tại trên sản phẩm.",
+      },
+    ]);
+    expect(identifierErrorMessage(err)).toBe(
+      "Mã định danh này đã tồn tại trên sản phẩm.",
+    );
+  });
+
+  it("falls back per detail code when the detail has no message", () => {
+    for (const [code, expected] of [
+      ["INVALID_FORMAT", "Mã không hợp lệ"],
+      ["DUPLICATE_IDENTIFIER", "Mã định danh này đã tồn tại."],
+      ["INVALID_ISSUER", "không phù hợp với loại mã"],
+    ] as const) {
+      const err = new ApiError(
+        400,
+        "VALIDATION_ERROR",
+        "Yêu cầu không hợp lệ.",
+        [{ code, message: "" }],
+      );
+      expect(identifierErrorMessage(err)).toContain(expected);
+    }
+  });
+
+  it("maps 403/404/429/503 to friendly messages, with retryAfter seconds", () => {
+    expect(
+      identifierErrorMessage(new ApiError(403, "FORBIDDEN", "Forbidden.")),
+    ).toBe("Bạn không có quyền sửa sản phẩm.");
+    expect(
+      identifierErrorMessage(new ApiError(404, "NOT_FOUND", "Not found.")),
+    ).toBe("Sản phẩm hoặc mã định danh không còn tồn tại.");
+    expect(
+      identifierErrorMessage(
+        new ApiError(429, "RATE_LIMITED", "Too many.", undefined, 40),
+      ),
+    ).toBe("Vượt giới hạn thao tác — thử lại sau 40 giây.");
+    expect(
+      identifierErrorMessage(
+        new ApiError(503, "SERVICE_UNAVAILABLE", "Down.", undefined, 5),
+      ),
+    ).toBe("Dịch vụ tạm thời không khả dụng — thử lại sau 5 giây.");
   });
 });
 
