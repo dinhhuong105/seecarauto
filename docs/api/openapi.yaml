@@ -3715,11 +3715,20 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
         '429':
-          description: Vượt rate limit tìm kiếm (60 lần/phút/IP, kèm header Retry-After)
+          description: Vượt rate limit tìm kiếm (60 lần/phút/IP, kèm header Retry-After + X-RateLimit-*)
           headers:
             Retry-After:
               description: Số giây nên chờ trước khi thử lại
               schema: { type: string, example: "60" }
+            X-RateLimit-Limit:
+              description: Giới hạn request/phút cho endpoint này
+              schema: { type: string, example: "60" }
+            X-RateLimit-Remaining:
+              description: Số request còn lại trong cửa sổ hiện tại
+              schema: { type: string, example: "59" }
+            X-RateLimit-Reset:
+              description: Thời điểm Unix (giây) khi cửa sổ giới hạn được đặt lại
+              schema: { type: string, example: "1764662400" }
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
@@ -3763,11 +3772,20 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
         '429':
-          description: Vượt rate limit tìm kiếm (60 lần/phút/IP, kèm header Retry-After)
+          description: Vượt rate limit tìm kiếm (60 lần/phút/IP, kèm header Retry-After + X-RateLimit-*)
           headers:
             Retry-After:
               description: Số giây nên chờ trước khi thử lại
               schema: { type: string, example: "60" }
+            X-RateLimit-Limit:
+              description: Giới hạn request/phút cho endpoint này
+              schema: { type: string, example: "60" }
+            X-RateLimit-Remaining:
+              description: Số request còn lại trong cửa sổ hiện tại
+              schema: { type: string, example: "59" }
+            X-RateLimit-Reset:
+              description: Thời điểm Unix (giây) khi cửa sổ giới hạn được đặt lại
+              schema: { type: string, example: "1764662400" }
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
