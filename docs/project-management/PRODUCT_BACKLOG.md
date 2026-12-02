@@ -13,16 +13,16 @@ Wireframe, Admin Dashboard, UI/UX Research).
 | M00 | 7 — DONE 7/7 |
 | M01 | 7 — DONE 7/7 |
 | M02 | 8 — DONE 5/8, BACKLOG 3/8 |
-| M03 | 10 — DONE 3/10, BACKLOG 7/10 |
+| M03 | 10 — DONE 4/10, BACKLOG 6/10 |
 | M04 | 9 — BACKLOG 9/9 |
 | M05 | 10 — BACKLOG 10/10 |
 | M06 | 9 — DONE 6/9, BACKLOG 3/9 |
 | M07 | 10 — BACKLOG 9/10, BLOCKED 1/10 (M07-05) |
 | M08 | 9 — BACKLOG 9/9 |
 | M09 | 10 — BACKLOG 10/10 |
-| DONE | 28 (M00 7 + M01 7 + M02-01 + M02-02 + M02-03 + M02-05 + M02-06 + M03-01 + M03-02 + M03-03 + M06-02 + M06-03 + M06-04 + M06-05 + M06-07 + M06-08) |
+| DONE | 29 (M00 7 + M01 7 + M02-01 + M02-02 + M02-03 + M02-05 + M02-06 + M03-01 + M03-02 + M03-03 + M03-08 + M06-02 + M06-03 + M06-04 + M06-05 + M06-07 + M06-08) |
 | IN_PROGRESS | 0 |
-| BACKLOG | 60 |
+| BACKLOG | 59 |
 | BLOCKED | 1 (M07-05) |
 
 ### ISSUE-01 — Mâu thuẫn tổng số task: 87 hay 89? — ĐÃ QUYẾT ĐỊNH (89)
@@ -89,7 +89,7 @@ chưa chốt nhưng không chặn thiết kế).
   M03-01 dựng nền tảng TRƯỚC, sau đó mới triển khai UI CRUD; M03-02
   chỉ dùng tokens/components sau khi nền tảng sẵn sàng (phần
   backend/API không phụ thuộc nền tảng vẫn chuẩn bị được); M03-09
-  cũng dùng nền tảng này (ngoài G-05 vẫn chờ M03-08 + D-07).
+  cũng dùng nền tảng này (ngoài G-05 vẫn chờ D-07 — M03-08 đã DONE 02/12/2026).
 
 ## 2. M00 — Project Foundation & Engineering Standards (tuần 1) — DONE 7/7
 
@@ -128,7 +128,7 @@ chưa chốt nhưng không chặn thiết kế).
 | M02-07 | CI/CD | GitHub Actions: typecheck/lint/test/build trên mỗi push; nối tiếp CI đã có từ M00 | High | M00-06; D-05 | BACKLOG |
 | M02-08 | Môi trường Dev → Staging → Production + backup | Môi trường 3 tầng; backup tự động + quy trình restore (NFR-015) | High | M02-07; D-05 | BACKLOG |
 
-## 5. M03 — Product Catalog & Search (tuần 5–8) — DONE 3/10, BACKLOG 7/10
+## 5. M03 — Product Catalog & Search (tuần 5–8) — DONE 4/10, BACKLOG 6/10
 
 | Task | Tên | Mục tiêu / Phạm vi | Priority | Phụ thuộc | Trạng thái |
 | --- | --- | --- | --- | --- | --- |
@@ -139,7 +139,7 @@ chưa chốt nhưng không chặn thiết kế).
 | M03-05 | Product specifications | Trường spec key/value (P1, PD-07); bộ lọc theo spec (FR-013 P1) | Medium | M02-01; PD-07 | BACKLOG |
 | M03-06 | Variants | Biến thể sản phẩm theo roadmap M03 ("variants") — G-01: đã giải quyết trong M02-01 theo PD-02 — P0 một SKU/Product, không tạo product_variants; task chỉ mở lại nếu phát sinh nhu cầu variant bán độc lập | Medium | M02-01; G-01; PD-02 | BACKLOG |
 | M03-07 | Import/Export Excel (products) | Import Excel sản phẩm + xuất Excel; validate mã trùng | High | M03-01; D-02 | BACKLOG |
-| M03-08 | Search API (Meilisearch, ADR-010) | Tìm theo SKU/OEM/tên/thương hiệu (FR-034 → FR-041); thứ tự ưu tiên ADR-010; cache Redis | Critical | M02-03, M03-01, M03-03 | BACKLOG |
+| M03-08 | Search API (Meilisearch, ADR-010) | Tìm theo SKU/OEM/tên/thương hiệu (FR-034 → FR-041); thứ tự ưu tiên ADR-010; cache Redis | Critical | M02-03, M03-01, M03-03 | DONE — Step 4 ACCEPTED 02/12/2026 ~19:11 (ChatGPT; verification-only, không commit); Steps ACCEPTED: Stage 0 ~16:07, Stage 1 Rev 02 94a40a3, Step 2 Rev 01 + condition 73b4b20, Step 3 ~18:27 (live probe 33/33), Step 4 ~19:11; AC-01→AC-12 + AC-13→AC-24 PASS trong phạm vi đã chốt (AC-15 chỉ gate-closed; hard-filter chưa nghiệm thu, chờ Henry xác nhận FR-039); brief M03-08.md; tổng 29/0/59/1 = 89 |
 | M03-09 | Search UI | Ô tìm kiếm header + autocomplete (FR-037) + bộ lọc (FR-038) + không có kết quả (FR-040); kết hợp xe đã chọn (FR-039); dùng nền tảng UI M03-01 (G-05) | Critical | M03-08; M01-06; D-07; M03-01 (nền tảng UI, G-05) | BACKLOG |
 | M03-10 | Reverse lookup (part → vehicles) | Tra cứu ngược: từ phụ tùng ra danh sách xe tương thích (FR-030) | High | M03-01, M04-05 | BACKLOG |
 
