@@ -182,11 +182,23 @@ export class ProductsController {
   @ApiResponse({
     status: 429,
     description: "Vượt rate limit admin (kèm header Retry-After)",
+    headers: {
+      "Retry-After": {
+        description: "Số giây nên chờ trước khi thử lại",
+        schema: { type: "string", example: "60" },
+      },
+    },
   })
   @ApiResponse({
     status: 503,
     description:
       "Không xác minh được quyền / lỗi tạm thời (kèm header Retry-After)",
+    headers: {
+      "Retry-After": {
+        description: "Số giây nên chờ trước khi thử lại (mặc định 5)",
+        schema: { type: "string", example: "5" },
+      },
+    },
   })
   async addProductIdentifier(
     @Param("productId") productId: string,
@@ -222,11 +234,23 @@ export class ProductsController {
   @ApiResponse({
     status: 429,
     description: "Vượt rate limit admin (kèm header Retry-After)",
+    headers: {
+      "Retry-After": {
+        description: "Số giây nên chờ trước khi thử lại",
+        schema: { type: "string", example: "60" },
+      },
+    },
   })
   @ApiResponse({
     status: 503,
     description:
       "Không xác minh được quyền / lỗi tạm thời (kèm header Retry-After)",
+    headers: {
+      "Retry-After": {
+        description: "Số giây nên chờ trước khi thử lại (mặc định 5)",
+        schema: { type: "string", example: "5" },
+      },
+    },
   })
   async deleteProductIdentifier(
     @Param("productId") productId: string,
@@ -299,10 +323,26 @@ export class IdentifiersController {
     status: 400,
     description: "Thiếu type/code hoặc mã không hợp lệ",
   })
-  @ApiResponse({ status: 429, description: "Vượt rate limit tra cứu" })
+  @ApiResponse({
+    status: 429,
+    description:
+      "Vượt rate limit tra cứu (100 lần/phút/IP, kèm header Retry-After)",
+    headers: {
+      "Retry-After": {
+        description: "Số giây nên chờ trước khi thử lại",
+        schema: { type: "string", example: "60" },
+      },
+    },
+  })
   @ApiResponse({
     status: 503,
     description: "Dependency tạm thời không khả dụng (kèm header Retry-After)",
+    headers: {
+      "Retry-After": {
+        description: "Số giây nên chờ trước khi thử lại (mặc định 5)",
+        schema: { type: "string", example: "5" },
+      },
+    },
   })
   async lookupIdentifiers(@Query() query: LookupIdentifierQueryDto) {
     return this.productsService.lookupIdentifiers(query);

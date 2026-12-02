@@ -160,6 +160,77 @@ describe("Swagger env-gating (M06-05 Step 2A, D-2)", () => {
       ]);
     });
 
+    it("GET /api/docs-json: 429/503 responses carry Retry-After header metadata matching OpenAPI Stage 1 (FIX-S2-R02-02)", async () => {
+      const res = await request(app.getHttpServer())
+        .get("/api/docs-json")
+        .expect(200);
+      const paths = res.body.paths as Record<string, Record<string, any>>;
+      // Assert DESCRIPTION + headers["Retry-After"] STRUCTURE/VALUES in
+      // the generated Swagger JSON — existence of the response key alone
+      // (Rev 01) did not catch a description-only Retry-After.
+      const expectRetryAfter = (
+        responses: Record<string, any>,
+        status: "429" | "503",
+        expectedDescription: string,
+        expectedHeaderDescription: string,
+        expectedExample: string,
+      ) => {
+        expect(responses[status].description).toBe(expectedDescription);
+        const header = responses[status].headers?.["Retry-After"];
+        expect(header).toBeDefined();
+        expect(header.description).toBe(expectedHeaderDescription);
+        expect(header.schema?.type).toBe("string");
+        expect(header.schema?.example).toBe(expectedExample);
+      };
+      const post = paths["/api/v1/products/{productId}/identifiers"].post;
+      expectRetryAfter(
+        post.responses,
+        "429",
+        "Vượt rate limit admin (kèm header Retry-After)",
+        "Số giây nên chờ trước khi thử lại",
+        "60",
+      );
+      expectRetryAfter(
+        post.responses,
+        "503",
+        "Không xác minh được quyền / lỗi tạm thời (kèm header Retry-After)",
+        "Số giây nên chờ trước khi thử lại (mặc định 5)",
+        "5",
+      );
+      const del =
+        paths["/api/v1/products/{productId}/identifiers/{identifierId}"].delete;
+      expectRetryAfter(
+        del.responses,
+        "429",
+        "Vượt rate limit admin (kèm header Retry-After)",
+        "Số giây nên chờ trước khi thử lại",
+        "60",
+      );
+      expectRetryAfter(
+        del.responses,
+        "503",
+        "Không xác minh được quyền / lỗi tạm thời (kèm header Retry-After)",
+        "Số giây nên chờ trước khi thử lại (mặc định 5)",
+        "5",
+      );
+      const lookup = paths["/api/v1/identifiers/lookup"].get;
+      expect(lookup.responses["429"].description).toContain("100 lần/phút/IP");
+      expectRetryAfter(
+        lookup.responses,
+        "429",
+        "Vượt rate limit tra cứu (100 lần/phút/IP, kèm header Retry-After)",
+        "Số giây nên chờ trước khi thử lại",
+        "60",
+      );
+      expectRetryAfter(
+        lookup.responses,
+        "503",
+        "Dependency tạm thời không khả dụng (kèm header Retry-After)",
+        "Số giây nên chờ trước khi thử lại (mặc định 5)",
+        "5",
+      );
+    });
+
     it("GET /api/docs-yaml → 200 YAML", async () => {
       await request(app.getHttpServer())
         .get("/api/docs-yaml")
