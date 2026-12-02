@@ -179,6 +179,15 @@ export class ProductsController {
   @ApiResponse({ status: 401, description: "Chưa đăng nhập" })
   @ApiResponse({ status: 403, description: "Không có quyền products.update" })
   @ApiResponse({ status: 404, description: "Sản phẩm không tồn tại" })
+  @ApiResponse({
+    status: 429,
+    description: "Vượt rate limit admin (kèm header Retry-After)",
+  })
+  @ApiResponse({
+    status: 503,
+    description:
+      "Không xác minh được quyền / lỗi tạm thời (kèm header Retry-After)",
+  })
   async addProductIdentifier(
     @Param("productId") productId: string,
     @Body() body: CreateProductIdentifierDto,
@@ -209,6 +218,15 @@ export class ProductsController {
   @ApiResponse({
     status: 404,
     description: "Sản phẩm hoặc mã định danh không tồn tại",
+  })
+  @ApiResponse({
+    status: 429,
+    description: "Vượt rate limit admin (kèm header Retry-After)",
+  })
+  @ApiResponse({
+    status: 503,
+    description:
+      "Không xác minh được quyền / lỗi tạm thời (kèm header Retry-After)",
   })
   async deleteProductIdentifier(
     @Param("productId") productId: string,
@@ -282,6 +300,10 @@ export class IdentifiersController {
     description: "Thiếu type/code hoặc mã không hợp lệ",
   })
   @ApiResponse({ status: 429, description: "Vượt rate limit tra cứu" })
+  @ApiResponse({
+    status: 503,
+    description: "Dependency tạm thời không khả dụng (kèm header Retry-After)",
+  })
   async lookupIdentifiers(@Query() query: LookupIdentifierQueryDto) {
     return this.productsService.lookupIdentifiers(query);
   }

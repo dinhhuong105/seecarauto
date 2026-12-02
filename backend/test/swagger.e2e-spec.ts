@@ -123,6 +123,43 @@ describe("Swagger env-gating (M06-05 Step 2A, D-2)", () => {
       expect(paths["/api/v1/identifiers/lookup"].get).toBeDefined();
     });
 
+    it("GET /api/docs-json: the 3 M03-03 operations carry the full Stage 1 response set (FIX-S2-R01-02)", async () => {
+      const res = await request(app.getHttpServer())
+        .get("/api/docs-json")
+        .expect(200);
+      const paths = res.body.paths as Record<string, Record<string, any>>;
+      // Assert RESPONSE KEYS in the generated Swagger JSON (from the
+      // controller @ApiResponse decorators), not just route existence.
+      const post = paths["/api/v1/products/{productId}/identifiers"].post;
+      expect(Object.keys(post.responses).sort()).toEqual([
+        "201",
+        "400",
+        "401",
+        "403",
+        "404",
+        "429",
+        "503",
+      ]);
+      const del =
+        paths["/api/v1/products/{productId}/identifiers/{identifierId}"].delete;
+      expect(Object.keys(del.responses).sort()).toEqual([
+        "204",
+        "400",
+        "401",
+        "403",
+        "404",
+        "429",
+        "503",
+      ]);
+      const lookup = paths["/api/v1/identifiers/lookup"].get;
+      expect(Object.keys(lookup.responses).sort()).toEqual([
+        "200",
+        "400",
+        "429",
+        "503",
+      ]);
+    });
+
     it("GET /api/docs-yaml → 200 YAML", async () => {
       await request(app.getHttpServer())
         .get("/api/docs-yaml")
