@@ -127,6 +127,13 @@ chưa được Henry duyệt KHÔNG được coi là quyết định chính th�
 - Tìm kiếm ưu tiên: SKU chính xác → OEM chính xác → mã nhà sản xuất →
   tên/thương hiệu → gần đúng; không fuzzy mạnh với mã OEM; hỗ trợ tìm
   ngược phụ tùng → xe tương thích.
+- **Chi tiết đầy đủ về tìm kiếm (M03-08 Stage 1, ChatGPT 02/12/2026):**
+  `docs/architecture/decisions/ADR-010.md` — ranking 8 bậc, typo tolerance,
+  exact match, `matchType` (suy ở backend, không dùng thứ hạng Meilisearch),
+  vehicle filter cứng (Q-01), cache TTL 60s, rate limit 60/min/IP fail-open,
+  suggest (tối đa 8 mục tổng cộng, nguồn duy nhất index `products`), lỗi
+  dependency → 503. Mục tóm tắt này giữ nguyên phần quy mô/dữ liệu; mọi
+  quyết định tìm kiếm chi tiết lấy file độc lập làm chuẩn.
 
 ## ADR-011 — Font hệ thống, build không phụ thuộc mạng ngoài
 

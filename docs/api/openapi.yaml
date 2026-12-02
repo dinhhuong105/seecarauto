@@ -312,8 +312,8 @@ components:
           description: Ảnh chính (ảnh đầu tiên theo displayOrder)
         matchType:
           type: string
-          enum: [SKU_EXACT, OEM_EXACT, MPN_EXACT, NAME, BRAND, FUZZY]
-          description: Chỉ có trong kết quả /search — loại khớp theo thứ tự ưu tiên ADR-010
+          enum: [SKU_EXACT, OEM_EXACT, MPN_EXACT, PART_NUMBER_EXACT, ALTERNATE_NUMBER_EXACT, NAME, BRAND, FUZZY]
+          description: Chỉ có trong kết quả /search — loại khớp theo thứ tự ưu tiên ADR-010 (suy ra ở backend từ trường khớp tốt nhất, không dùng thứ hạng Meilisearch — xem API_SPEC §11.5)
     AdminProductSummary:
       allOf:
         - $ref: '#/components/schemas/ProductSummary'
@@ -3670,13 +3670,14 @@ paths:
       operationId: searchProducts
       tags: [Search]
       summary: Tìm kiếm toàn website (Meilisearch, thứ tự ưu tiên ADR-010)
+      description: "Tìm theo tên/SKU/OEM/MPN/thương hiệu. Mỗi hit mang matchType suy ở backend từ trường khớp tốt nhất (SKU → OEM → MPN → PART_NUMBER → ALTERNATE_NUMBER → NAME → BRAND → FUZZY; thứ hạng Meilisearch chỉ quyết định thứ tự hiển thị). vehicleApplicationId lọc cứng: chỉ trả sản phẩm có fitment khớp chính xác. Cache Redis TTL 60 giây, key có version. Rate limit 60 lần/phút/IP, fail-open khi Redis lỗi. Meilisearch lỗi/timeout → 503."
       x-required-permission: null
       security: []
       parameters:
         - name: q
           in: query
           required: true
-          schema: { type: string, minLength: 2, maxLength: 100 }
+          schema: { type: string, minLength: 2, maxLength: 100, description: "Từ khóa tìm kiếm; server trim trước khi kiểm tra độ dài; chỉ khoảng trắng → 400" }
         - name: categorySlug
           in: query
           schema: { type: string }
@@ -3714,12 +3715,20 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
         '429':
-          description: Vượt rate limit tìm kiếm
+          description: Vượt rate limit tìm kiếm (60 lần/phút/IP, kèm header Retry-After)
+          headers:
+            Retry-After:
+              description: Số giây nên chờ trước khi thử lại
+              schema: { type: string, example: "60" }
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
         '503':
-          description: Meilisearch tạm thời không khả dụng
+          description: Meilisearch tạm thời không khả dụng (kèm header Retry-After)
+          headers:
+            Retry-After:
+              description: Số giây nên chờ trước khi thử lại (mặc định 5)
+              schema: { type: string, example: "5" }
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
@@ -3728,13 +3737,14 @@ paths:
       operationId: suggestSearch
       tags: [Search]
       summary: Gợi ý khi gõ (autocomplete, < 1s)
+      description: "Gợi ý theo tên/mã/thương hiệu, tối đa 8 mục TỔNG CỘNG cho cả 3 loại (PRODUCT/BRAND/CATEGORY). Chỉ dùng Meilisearch index products; BRAND/CATEGORY suy ra từ product document khớp, khử trùng lặp theo slug. Meilisearch lỗi/timeout → 503 (không trả [] giả). Rate limit 60 lần/phút/IP, fail-open khi Redis lỗi."
       x-required-permission: null
       security: []
       parameters:
         - name: q
           in: query
           required: true
-          schema: { type: string, minLength: 2, maxLength: 50 }
+          schema: { type: string, minLength: 2, maxLength: 50, description: "Từ khóa gợi ý; server trim trước khi kiểm tra độ dài; chỉ khoảng trắng → 400" }
       responses:
         '200':
           description: Tối đa 8 gợi ý
@@ -3753,7 +3763,20 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
         '429':
-          description: Vượt rate limit tìm kiếm
+          description: Vượt rate limit tìm kiếm (60 lần/phút/IP, kèm header Retry-After)
+          headers:
+            Retry-After:
+              description: Số giây nên chờ trước khi thử lại
+              schema: { type: string, example: "60" }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '503':
+          description: Meilisearch tạm thời không khả dụng (kèm header Retry-After)
+          headers:
+            Retry-After:
+              description: Số giây nên chờ trước khi thử lại (mặc định 5)
+              schema: { type: string, example: "5" }
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
