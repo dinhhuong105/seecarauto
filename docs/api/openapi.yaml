@@ -1686,6 +1686,11 @@ paths:
       responses:
         '204':
           description: Đã xóa mã định danh
+        '400':
+          description: productId hoặc identifierId sai định dạng UUID → 400 VALIDATION_ERROR
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
         '401':
           description: Chưa đăng nhập
           content:
