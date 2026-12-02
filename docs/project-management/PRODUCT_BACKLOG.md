@@ -13,16 +13,16 @@ Wireframe, Admin Dashboard, UI/UX Research).
 | M00 | 7 — DONE 7/7 |
 | M01 | 7 — DONE 7/7 |
 | M02 | 8 — DONE 5/8, BACKLOG 3/8 |
-| M03 | 10 — DONE 2/10, BACKLOG 8/10 |
+| M03 | 10 — DONE 3/10, BACKLOG 7/10 |
 | M04 | 9 — BACKLOG 9/9 |
 | M05 | 10 — BACKLOG 10/10 |
 | M06 | 9 — DONE 6/9, BACKLOG 3/9 |
 | M07 | 10 — BACKLOG 9/10, BLOCKED 1/10 (M07-05) |
 | M08 | 9 — BACKLOG 9/9 |
 | M09 | 10 — BACKLOG 10/10 |
-| DONE | 27 (M00 7 + M01 7 + M02-01 + M02-02 + M02-03 + M02-05 + M02-06 + M03-01 + M03-02 + M06-02 + M06-03 + M06-04 + M06-05 + M06-07 + M06-08) |
+| DONE | 28 (M00 7 + M01 7 + M02-01 + M02-02 + M02-03 + M02-05 + M02-06 + M03-01 + M03-02 + M03-03 + M06-02 + M06-03 + M06-04 + M06-05 + M06-07 + M06-08) |
 | IN_PROGRESS | 0 |
-| BACKLOG | 61 |
+| BACKLOG | 60 |
 | BLOCKED | 1 (M07-05) |
 
 ### ISSUE-01 — Mâu thuẫn tổng số task: 87 hay 89? — ĐÃ QUYẾT ĐỊNH (89)
@@ -128,7 +128,7 @@ chưa chốt nhưng không chặn thiết kế).
 | M02-07 | CI/CD | GitHub Actions: typecheck/lint/test/build trên mỗi push; nối tiếp CI đã có từ M00 | High | M00-06; D-05 | BACKLOG |
 | M02-08 | Môi trường Dev → Staging → Production + backup | Môi trường 3 tầng; backup tự động + quy trình restore (NFR-015) | High | M02-07; D-05 | BACKLOG |
 
-## 5. M03 — Product Catalog & Search (tuần 5–8) — DONE 2/10, BACKLOG 8/10
+## 5. M03 — Product Catalog & Search (tuần 5–8) — DONE 3/10, BACKLOG 7/10
 
 | Task | Tên | Mục tiêu / Phạm vi | Priority | Phụ thuộc | Trạng thái |
 | --- | --- | --- | --- | --- | --- |
