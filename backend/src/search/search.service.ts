@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { Injectable } from "@nestjs/common";
-import type { SearchResponse } from "meilisearch";
+import type { SearchParams, SearchResponse } from "meilisearch";
 import { PrismaService } from "../prisma/prisma.service";
 import { CacheService } from "../redis/cache.service";
 import { resolveCacheTtl } from "../redis/cache-ttl.config";
@@ -143,24 +143,44 @@ export function clampSearchPagination(
   };
 }
 
-// The query actually sent to Meilisearch (M03-08 Step 2 — FIX found
-// by the e2e probe, plan §2 did not specify the query form).
+// Query classification — code path vs name path (M03-08 Step 2 Rev 01,
+// FIX-S2-R01-01, FR-034). The Step 2 heuristic (normalize the whole
+// query whenever it contains a digit) is REMOVED: ChatGPT rejected it
+// because it breaks name queries with digits ("bơm nước 2020",
+// "Toyota Vios 2021", "lọc dầu 1.5" — normalized to one token, no
+// longer matches the separate name words).
 //
-// Meilisearch splits a query on separators, so a code typed with
-// separators ("16100-0Y040" -> words "16100", "0y040") does NOT match
-// the normalized code field ("161000Y040" is one token) — probed:
-// attributesToSearchOn=["oemCodes"] returns [] for the separated
-// query and the normalized query matches. The stored codes ARE
-// normalized (M03-03 D-01), so the query must be normalized the same
-// way — but only when it looks like a code: it contains at least one
-// digit. A digit-free query ("bơm nước", "bơm-nước", "aisin") is sent
-// raw, so hyphenated/space-separated NAME queries keep working.
-// Trade-off (documented): a name query that contains a digit, e.g.
-// "bơm nước 2020", is normalized to one token and will not match the
-// separate name words — the user can retry without the year.
-export function toMeilisearchQuery(q: string): string {
-  return /\d/.test(q) ? normalizeSearchCode(q) : q;
-}
+// A pure string classifier cannot tell a code from a name: "Vios 2021"
+// (name) and "e2e-sca 1001" (SKU typed with a space) are both multi-word
+// digit-containing queries, and the accepted e2e matrix requires the
+// latter to match SKU_EXACT — sending it raw can never match the single
+// normalized code token (probed on the test Meilisearch: raw
+// "e2e-sca 1001" -> 0 hits, normalized "E2ESCA1001" -> the SKU doc).
+// The only reliable discriminator is whether the normalized form
+// actually matches something in the index, so the search runs in two
+// phases — but the RESPONSE always comes from exactly ONE Meilisearch
+// call (no merging of result sets, so relevance order, pagination and
+// meta.total keep the accepted plan semantics):
+//   Phase 1 (code path): send normalizeSearchCode(q). Codes with
+//     separators/spaces ("16100-0Y040", "WPT-001", "e2e-sca 1001") match
+//     their normalized stored form. (Probed: Meilisearch also segments
+//     some normalized names back into words, e.g. "BƠMNƯỚC" matches
+//     "Bơm nước" — harmless, the hits are the same docs the raw query
+//     would return, and matchType is still derived from the fields.)
+//   Phase 2 (name path): only when phase 1 returns ZERO hits AND the
+//     normalized form differs from the raw query — send the raw trimmed
+//     query so its words can match name/brand tokens ("Toyota Vios
+//     2021", "lọc dầu 1.5", "bơm nước 2020"). Probed: normalized
+//     "TOYOTAVIOS2021" and "BƠMNƯỚC2020" return 0 hits, raw returns the
+//     name docs.
+//   A Meilisearch ERROR in phase 1 propagates immediately (503, FIX-06):
+//     phase 2 is never attempted on error, and Prisma is never called.
+//   "Has hits" is decided by estimatedTotalHits > 0, NOT hits.length:
+//     with pagination an offset page can legitimately return [] hits
+//     while more results exist — falling back then would return the
+//     WRONG page of the raw query.
+// Cost: a query whose normalized form matches nothing costs one extra
+// Meilisearch call on a cache miss (the 60s cache absorbs repeats).
 
 // Service-level validation — second layer behind the DTO (API_SPEC
 // §10.3). Detail codes mirror the global ValidationPipe mapping
@@ -227,6 +247,26 @@ export class SearchService {
     );
   }
 
+  /**
+   * Two-phase Meilisearch search (FIX-S2-R01-01). Phase 1 sends the
+   * normalized query (code path); phase 2 sends the raw query (name
+   * path) only when phase 1 returns zero hits and the two forms differ.
+   * The caller always receives the response of exactly one call — never
+   * a merge. A phase-1 error propagates (the caller turns it into 503);
+   * phase 2 is never attempted on error.
+   */
+  private async searchWithCodeFirst(
+    q: string,
+    options: SearchParams,
+  ): Promise<SearchResponse<ProductDocument>> {
+    const normalized = normalizeSearchCode(q);
+    const first = await this.meili.search(normalized, options);
+    if ((first.estimatedTotalHits ?? 0) > 0 || normalized === q) {
+      return first;
+    }
+    return this.meili.search(q, options);
+  }
+
   private async loadSearch(
     query: SearchQueryDto,
     q: string,
@@ -238,7 +278,7 @@ export class SearchService {
     const sortOption = mapSearchSort(sort);
     let result: SearchResponse<ProductDocument>;
     try {
-      result = await this.meili.search(toMeilisearchQuery(q), {
+      result = await this.searchWithCodeFirst(q, {
         filter,
         sort: sortOption,
         offset: (page - 1) * limit,
@@ -353,7 +393,7 @@ export class SearchService {
   private async loadSuggest(q: string): Promise<SuggestResult> {
     let result: SearchResponse<ProductDocument>;
     try {
-      result = await this.meili.search(toMeilisearchQuery(q), {
+      result = await this.searchWithCodeFirst(q, {
         filter: [`status = "PUBLISHED"`],
         limit: SUGGEST_CANDIDATE_LIMIT,
       });

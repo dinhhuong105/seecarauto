@@ -553,6 +553,107 @@ describe("Search API (e2e)", () => {
     });
   });
 
+  // ------------------------------------------- FIX-S2-R01-01 query classification
+
+  describe("query classification — code path vs name path (FIX-S2-R01-01, FR-034)", () => {
+    /** Creates + indexes a PUBLISHED product with the given name (test-local fixture). */
+    async function createNamedProduct(
+      name: string,
+      brandId: string,
+      categoryId: string,
+    ) {
+      const p = await prisma.product.create({
+        data: {
+          sku: freshSku(),
+          name,
+          slug: freshSlug("e2e-name-digit"),
+          brandId,
+          categoryId,
+          status: "PUBLISHED",
+          availabilityStatus: "IN_STOCK",
+          price: 100000,
+          publishedAt: new Date("2026-11-22T00:00:00Z"),
+        },
+      });
+      await indexer.indexProduct(p.id);
+      return p;
+    }
+
+    it('"bơm nước 2020" returns the name match first (NAME), not an empty result', async () => {
+      const p = await createNamedProduct("Bơm nước 2020", aisinId, engineId);
+      const res = await req(
+        "get",
+        `/search?q=${encodeURIComponent("bơm nước 2020")}`,
+      );
+      expect(res.status).toBe(200);
+      expect(res.body.data[0].id).toBe(p.id);
+      expect(res.body.data[0].matchType).toBe("NAME");
+    });
+
+    it('"Toyota Vios 2021" returns the name match first (NAME)', async () => {
+      const p = await createNamedProduct("Toyota Vios 2021", densoId, locId);
+      const res = await req(
+        "get",
+        `/search?q=${encodeURIComponent("Toyota Vios 2021")}`,
+      );
+      expect(res.status).toBe(200);
+      expect(res.body.data[0].id).toBe(p.id);
+      expect(res.body.data[0].matchType).toBe("NAME");
+    });
+
+    it('"lọc dầu 1.5" returns the name match first (NAME)', async () => {
+      const p = await createNamedProduct("Lọc dầu 1.5", densoId, locId);
+      const res = await req(
+        "get",
+        `/search?q=${encodeURIComponent("lọc dầu 1.5")}`,
+      );
+      expect(res.status).toBe(200);
+      expect(res.body.data[0].id).toBe(p.id);
+      expect(res.body.data[0].matchType).toBe("NAME");
+    });
+
+    it("Meilisearch call pattern: code query = 1 call (normalized); name-with-digit query = 2 calls (normalized miss + raw hit)", async () => {
+      const p = await createNamedProduct("Bơm nước 2020", aisinId, engineId);
+      const meiliSvc = app.get(MeilisearchService);
+      const spy = jest.spyOn(meiliSvc, "search");
+      try {
+        const code = await req("get", "/search?q=16100-0Y040");
+        expect(code.status).toBe(200);
+        expect(spy).toHaveBeenCalledTimes(1);
+        expect(spy.mock.calls[0][0]).toBe("161000Y040");
+        expect(code.body.data[0].matchType).toBe("OEM_EXACT");
+        spy.mockClear();
+        const name = await req(
+          "get",
+          `/search?q=${encodeURIComponent("bơm nước 2020")}`,
+        );
+        expect(name.status).toBe(200);
+        expect(spy).toHaveBeenCalledTimes(2);
+        expect(spy.mock.calls[0][0]).toBe("BƠMNƯỚC2020");
+        expect(spy.mock.calls[1][0]).toBe("bơm nước 2020");
+        expect(name.body.data[0].id).toBe(p.id);
+        expect(name.body.data[0].matchType).toBe("NAME");
+      } finally {
+        spy.mockRestore();
+      }
+    });
+
+    it("suggest also falls back to the raw query for a name with digits", async () => {
+      const p = await createNamedProduct("Bơm nước 2020", aisinId, engineId);
+      const res = await req(
+        "get",
+        `/search/suggest?q=${encodeURIComponent("bơm nước 2020")}`,
+      );
+      expect(res.status).toBe(200);
+      expect(
+        res.body.data.find(
+          (d: { type: string; id: string }) =>
+            d.type === "PRODUCT" && d.id === p.id,
+        ),
+      ).toBeDefined();
+    });
+  });
+
   // ------------------------------------------- AC-17 validation
 
   describe("GET /search — validation (AC-17, FIX-01)", () => {
@@ -760,6 +861,27 @@ describe("Search API (e2e)", () => {
       const over = await req("get", "/search/suggest?q=ai", undefined, ip);
       expect(over.status).toBe(429);
       expect(over.headers["retry-after"]).toBeDefined();
+    });
+
+    it("two different IPs have separate 60/min budgets in the same window (FIX-S2-R01-03)", async () => {
+      // The guard keys the budget by req.ip; the test app trusts
+      // X-Forwarded-For (set in beforeAll), so two header IPs are two
+      // budgets. IP-A exhausts its budget while IP-B still has a full
+      // one in the same window.
+      const ipA = freshIp();
+      const ipB = freshIp();
+      const url = "/search?q=aisin";
+      for (let i = 0; i < 60; i++) {
+        const res = await req("get", url, undefined, ipA);
+        expect(res.status).toBe(200);
+      }
+      const overA = await req("get", url, undefined, ipA);
+      expect(overA.status).toBe(429);
+      expect(overA.body.error).toBe("RATE_LIMITED");
+      const other = await req("get", url, undefined, ipB);
+      expect(other.status).toBe(200);
+      expect(other.headers["x-ratelimit-limit"]).toBe("60");
+      expect(other.headers["x-ratelimit-remaining"]).toBe("59");
     });
   });
 

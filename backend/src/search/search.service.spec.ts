@@ -9,7 +9,6 @@ import {
   clampSearchPagination,
   mapSearchSort,
   SearchService,
-  toMeilisearchQuery,
 } from "./search.service";
 
 // SearchService unit tests (M03-08, Step 2 plan §8.1).
@@ -95,24 +94,126 @@ async function captureStatus(promise: Promise<unknown>): Promise<number> {
   throw new Error("expected the promise to reject");
 }
 
-describe("toMeilisearchQuery", () => {
-  it("normalizes a code query with separators (OEM/MPN/SKU)", () => {
-    expect(toMeilisearchQuery("16100-0Y040")).toBe("161000Y040");
-    expect(toMeilisearchQuery("wpt-001")).toBe("WPT001");
-    expect(toMeilisearchQuery("E2E-SCA-1001")).toBe("E2ESCA1001");
-    // A code typed with a space instead of a hyphen.
-    expect(toMeilisearchQuery("e2e-sca 1001")).toBe("E2ESCA1001");
+describe("query classification — code path vs name path (FIX-S2-R01-01, FR-034)", () => {
+  it("code query calls Meilisearch exactly once with the normalized code", async () => {
+    const { service, prismaFindMany, meiliSearch } = buildService();
+    meiliSearch.mockResolvedValue({
+      hits: [fakeHit()],
+      estimatedTotalHits: 1,
+    });
+    prismaFindMany.mockResolvedValue([fakeHydrateRow()]);
+    const result = await service.search({ q: "16100-0Y040" });
+    expect(meiliSearch).toHaveBeenCalledTimes(1);
+    expect(meiliSearch).toHaveBeenCalledWith(
+      "161000Y040",
+      expect.objectContaining({ offset: 0, limit: 20 }),
+    );
+    expect(result.data).toHaveLength(1);
+    expect(result.data[0].matchType).toBe("OEM_EXACT");
   });
 
-  it("sends a digit-free query raw (name/brand, incl. hyphenated names)", () => {
-    expect(toMeilisearchQuery("bơm nước")).toBe("bơm nước");
-    expect(toMeilisearchQuery("bơm-nước")).toBe("bơm-nước");
-    expect(toMeilisearchQuery("aisin")).toBe("aisin");
+  it("code typed with a space still takes the code path once (no raw retry)", async () => {
+    const { service, prismaFindMany, meiliSearch } = buildService();
+    meiliSearch.mockResolvedValue({
+      hits: [fakeHit({ sku: "E2ESCA1001" })],
+      estimatedTotalHits: 1,
+    });
+    prismaFindMany.mockResolvedValue([fakeHydrateRow()]);
+    const result = await service.search({ q: "e2e-sca 1001" });
+    expect(meiliSearch).toHaveBeenCalledTimes(1);
+    expect(meiliSearch).toHaveBeenCalledWith("E2ESCA1001", expect.anything());
+    expect(result.data[0].matchType).toBe("SKU_EXACT");
   });
 
-  it("a single-token digit query is normalized (prefix of the stored code)", () => {
-    expect(toMeilisearchQuery("e2e")).toBe("E2E");
-    expect(toMeilisearchQuery("1001")).toBe("1001");
+  it("name query with digits falls back to the raw query (2 calls) and returns NAME", async () => {
+    const { service, prismaFindMany, meiliSearch } = buildService();
+    const nameHit = fakeHit({ name: "Bơm nước 2020", slug: "bom-nuoc-2020" });
+    meiliSearch
+      .mockResolvedValueOnce({ hits: [], estimatedTotalHits: 0 })
+      .mockResolvedValueOnce({ hits: [nameHit], estimatedTotalHits: 1 });
+    prismaFindMany.mockResolvedValue([fakeHydrateRow()]);
+    const result = await service.search({ q: "bơm nước 2020" });
+    expect(meiliSearch).toHaveBeenCalledTimes(2);
+    expect(meiliSearch).toHaveBeenNthCalledWith(
+      1,
+      "BƠMNƯỚC2020",
+      expect.anything(),
+    );
+    expect(meiliSearch).toHaveBeenNthCalledWith(
+      2,
+      "bơm nước 2020",
+      expect.anything(),
+    );
+    expect(result.data).toHaveLength(1);
+    expect(result.data[0].name).toBe("Bơm nước 2020");
+    expect(result.data[0].matchType).toBe("NAME");
+    expect(result.meta.total).toBe(1);
+  });
+
+  it("digit-free multi-word name also falls back when the normalized form matches nothing", async () => {
+    const { service, prismaFindMany, meiliSearch } = buildService();
+    meiliSearch
+      .mockResolvedValueOnce({ hits: [], estimatedTotalHits: 0 })
+      .mockResolvedValueOnce({ hits: [fakeHit()], estimatedTotalHits: 1 });
+    prismaFindMany.mockResolvedValue([fakeHydrateRow()]);
+    const result = await service.search({ q: "bơm nước" });
+    expect(meiliSearch).toHaveBeenCalledTimes(2);
+    expect(meiliSearch).toHaveBeenNthCalledWith(
+      2,
+      "bơm nước",
+      expect.anything(),
+    );
+    expect(result.data).toHaveLength(1);
+    expect(result.data[0].matchType).toBe("NAME");
+  });
+
+  it("no fallback when phase 1 returns hits but an offset page is empty (estimatedTotalHits > 0)", async () => {
+    const { service, meiliSearch } = buildService();
+    meiliSearch.mockResolvedValue({ hits: [], estimatedTotalHits: 2 });
+    const result = await service.search({ q: "e2e", page: 2, limit: 1 });
+    expect(meiliSearch).toHaveBeenCalledTimes(1);
+    expect(meiliSearch).toHaveBeenCalledWith(
+      "E2E",
+      expect.objectContaining({ offset: 1, limit: 1 }),
+    );
+    expect(result.data).toEqual([]);
+    expect(result.meta.total).toBe(2);
+    expect(result.meta.totalPages).toBe(2);
+  });
+
+  it("no identical retry when the query is already normalized", async () => {
+    const { service, meiliSearch } = buildService();
+    meiliSearch.mockResolvedValue({ hits: [], estimatedTotalHits: 0 });
+    const result = await service.search({ q: "AISIN" });
+    expect(meiliSearch).toHaveBeenCalledTimes(1);
+    expect(meiliSearch).toHaveBeenCalledWith("AISIN", expect.anything());
+    expect(result.data).toEqual([]);
+    expect(result.suggestions).toHaveLength(3);
+  });
+
+  it("Meilisearch error on phase 1 -> 503, no phase 2, Prisma never called (FIX-06)", async () => {
+    const { service, prismaFindMany, meiliSearch } = buildService();
+    meiliSearch.mockRejectedValue(new Error("Meilisearch down"));
+    expect(await captureStatus(service.search({ q: "bơm nước 2020" }))).toBe(
+      503,
+    );
+    expect(meiliSearch).toHaveBeenCalledTimes(1);
+    expect(prismaFindMany).not.toHaveBeenCalled();
+  });
+
+  it("suggest also falls back to the raw query when the normalized form matches nothing", async () => {
+    const { service, meiliSearch } = buildService();
+    meiliSearch
+      .mockResolvedValueOnce({ hits: [], estimatedTotalHits: 0 })
+      .mockResolvedValueOnce({ hits: [fakeHit()], estimatedTotalHits: 1 });
+    const result = await service.suggest({ q: "bơm nước 2020" });
+    expect(meiliSearch).toHaveBeenCalledTimes(2);
+    expect(meiliSearch).toHaveBeenNthCalledWith(
+      2,
+      "bơm nước 2020",
+      expect.objectContaining({ limit: 50 }),
+    );
+    expect(result.data[0].type).toBe("PRODUCT");
   });
 });
 

@@ -44,12 +44,15 @@ describe("SearchCacheService.invalidateSearchCache", () => {
     expect(invalidateModule).toHaveBeenCalledTimes(3);
   });
 
-  it("returns false (does not throw) when invalidateModule throws", async () => {
+  it("returns false after exactly 1 attempt (NO retry) when invalidateModule throws (FIX-S2-R01-02 / FIX-05)", async () => {
     const invalidateModule = jest
       .fn()
       .mockRejectedValue(new Error("Redis down"));
     const service = new SearchCacheService(fakeCache(invalidateModule));
     await expect(service.invalidateSearchCache()).resolves.toBe(false);
-    expect(invalidateModule).toHaveBeenCalledTimes(3);
+    // An exception is NOT a -1: the settled contract retries only on
+    // the -1 return value, so a throwing invalidateModule is called
+    // exactly once.
+    expect(invalidateModule).toHaveBeenCalledTimes(1);
   });
 });

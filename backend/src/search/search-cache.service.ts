@@ -25,17 +25,25 @@ export class SearchCacheService {
 
   async invalidateSearchCache(): Promise<boolean> {
     for (let attempt = 1; attempt <= MAX_INVALIDATION_ATTEMPTS; attempt++) {
+      let deleted: number;
       try {
-        const deleted = await this.cache.invalidateModule("search");
-        if (deleted >= 0) return true;
-        this.logger.error(
-          `Product search cache invalidation failed (attempt ${attempt}/${MAX_INVALIDATION_ATTEMPTS})`,
-        );
+        deleted = await this.cache.invalidateModule("search");
       } catch (error) {
+        // FIX-S2-R01-02 / FIX-05: an exception is NOT a -1. Log and
+        // return false WITHOUT retrying — the settled contract retries
+        // only on the -1 return value. (In practice invalidateModule
+        // never throws: deleteByPattern catches Redis errors and
+        // returns -1. This branch is defensive, for a future
+        // CacheService change.)
         this.logger.error(
-          `Product search cache invalidation threw (attempt ${attempt}/${MAX_INVALIDATION_ATTEMPTS}): ${error instanceof Error ? error.message : String(error)}`,
+          `Product search cache invalidation threw: ${error instanceof Error ? error.message : String(error)}`,
         );
+        return false;
       }
+      if (deleted >= 0) return true;
+      this.logger.error(
+        `Product search cache invalidation failed (attempt ${attempt}/${MAX_INVALIDATION_ATTEMPTS})`,
+      );
     }
     this.logger.error(
       `Product search cache invalidation failed after ${MAX_INVALIDATION_ATTEMPTS} attempts — stale reads possible until TTL expiry`,
