@@ -102,6 +102,27 @@ describe("Swagger env-gating (M06-05 Step 2A, D-2)", () => {
         });
     });
 
+    it("GET /api/docs-json contains the 3 M03-03 operations (AC-21)", async () => {
+      const res = await request(app.getHttpServer())
+        .get("/api/docs-json")
+        .expect(200);
+      const paths = res.body.paths as Record<string, Record<string, unknown>>;
+      // docs-json paths carry the full /api/v1 prefix (unlike the
+      // server-relative keys in docs/api/openapi.yaml).
+      expect(paths["/api/v1/products/{productId}/identifiers"]).toBeDefined();
+      expect(
+        paths["/api/v1/products/{productId}/identifiers"].post,
+      ).toBeDefined();
+      expect(
+        paths["/api/v1/products/{productId}/identifiers/{identifierId}"],
+      ).toBeDefined();
+      expect(
+        paths["/api/v1/products/{productId}/identifiers/{identifierId}"].delete,
+      ).toBeDefined();
+      expect(paths["/api/v1/identifiers/lookup"]).toBeDefined();
+      expect(paths["/api/v1/identifiers/lookup"].get).toBeDefined();
+    });
+
     it("GET /api/docs-yaml → 200 YAML", async () => {
       await request(app.getHttpServer())
         .get("/api/docs-yaml")

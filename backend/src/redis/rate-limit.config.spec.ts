@@ -33,6 +33,11 @@ describe("Rate limit rules (API_SPEC §16)", () => {
       windowSeconds: 60,
       policy: "fail-closed",
     });
+    expect(RATE_LIMIT_RULES.identifierLookup).toEqual({
+      limit: 100,
+      windowSeconds: 60,
+      policy: "fail-closed",
+    });
     expect(RATE_LIMIT_RULES.search).toEqual({
       limit: 60,
       windowSeconds: 60,

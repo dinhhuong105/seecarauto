@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { ProductsService } from "./products.service";
 import {
   AdminProductsController,
+  IdentifiersController,
   ProductsController,
 } from "./products.controller";
 
@@ -43,6 +44,19 @@ function detailData() {
   };
 }
 
+function identifierData() {
+  return {
+    id: randomUUID(),
+    productId: PRODUCT_ID,
+    identifierType: "OEM_NUMBER",
+    identifierValue: "16100-0Y010",
+    normalizedValue: "161000Y010",
+    issuingMakeId: randomUUID(),
+    issuingBrandId: null,
+    isPrimary: false,
+  };
+}
+
 function makeService() {
   return {
     createProduct: jest.fn().mockResolvedValue({
@@ -50,6 +64,15 @@ function makeService() {
       cacheInvalidated: true,
       searchEnqueued: true,
     }),
+    addProductIdentifier: jest.fn().mockResolvedValue({
+      data: identifierData(),
+      cacheInvalidated: true,
+      searchEnqueued: true,
+    }),
+    deleteProductIdentifier: jest
+      .fn()
+      .mockResolvedValue({ cacheInvalidated: true, searchEnqueued: true }),
+    lookupIdentifiers: jest.fn().mockResolvedValue({ data: [detailData()] }),
     listAdminProducts: jest.fn().mockResolvedValue({
       data: [detailData()],
       meta: { page: 1, limit: 20, total: 1, totalPages: 1, draftCount: 1 },
@@ -168,5 +191,64 @@ describe("ProductsController", () => {
       data: expect.objectContaining({ id: PRODUCT_ID }),
     });
     expect(service.getProduct).toHaveBeenCalledWith("bom-nuoc-lam-mat");
+  });
+
+  it("add identifier returns { data } and passes the actor id (M03-03)", async () => {
+    const service = makeService();
+    const controller = new ProductsController(service);
+    const body = {
+      type: "OEM_NUMBER",
+      value: "16100-0Y010",
+      issuingMakeId: randomUUID(),
+    } as never;
+    const result = await controller.addProductIdentifier(
+      PRODUCT_ID,
+      body,
+      adminReq(),
+    );
+    expect(result).toEqual({
+      data: expect.objectContaining({ productId: PRODUCT_ID }),
+    });
+    expect(service.addProductIdentifier).toHaveBeenCalledWith(
+      PRODUCT_ID,
+      body,
+      ACTOR,
+    );
+  });
+
+  it("delete identifier returns void and passes the actor id (M03-03)", async () => {
+    const service = makeService();
+    const controller = new ProductsController(service);
+    const identifierId = randomUUID();
+    const result = await controller.deleteProductIdentifier(
+      PRODUCT_ID,
+      identifierId,
+      adminReq(),
+    );
+    expect(result).toBeUndefined();
+    expect(service.deleteProductIdentifier).toHaveBeenCalledWith(
+      PRODUCT_ID,
+      identifierId,
+      ACTOR,
+    );
+  });
+
+  it("add identifier throws when JwtAuthGuard did not attach an admin (M03-03)", async () => {
+    const service = makeService();
+    const controller = new ProductsController(service);
+    await expect(
+      controller.addProductIdentifier(PRODUCT_ID, {} as never, {} as never),
+    ).rejects.toThrow("JwtAuthGuard did not attach admin");
+  });
+});
+
+describe("IdentifiersController", () => {
+  it("lookup returns { data } and passes the query through (M03-03)", async () => {
+    const service = makeService();
+    const controller = new IdentifiersController(service);
+    const query = { type: "OEM_NUMBER", code: "16100-0Y010" } as never;
+    const result = await controller.lookupIdentifiers(query);
+    expect(result).toEqual({ data: expect.any(Array) });
+    expect(service.lookupIdentifiers).toHaveBeenCalledWith(query);
   });
 });

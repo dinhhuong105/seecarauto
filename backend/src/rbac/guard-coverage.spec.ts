@@ -1,10 +1,11 @@
 // Guard-coverage metadata scan (M06-05 Step 1, AC-05 — FIX-01/FIX-02,
 // Rev 02: FIX-04 public allowlist + FIX-05 controller discovery,
 // Rev 03: FIX-06 (file, name) controller identity + FIX-07 AST discovery,
-// Rev 04: FIX-08 single structure binding discovery to the scan set).
+// Rev 04: FIX-08 single structure binding discovery to the scan set,
+// M03-03 Step 2: FIX-M03-03-02 OpenAPI→handler parity).
 //
 // Unit spec, no HTTP/DB/Redis. It enumerates every route handler of the
-// twelve production controllers, mirrors exactly how PermissionsGuard reads
+// thirteen production controllers, mirrors exactly how PermissionsGuard reads
 // metadata (Reflector.getAllAndOverride on [handler, class], guards merged
 // class + handler), and classifies each handler into exactly one approved
 // group against docs/api/openapi.yaml (parsed at runtime, never hard-coded):
@@ -26,8 +27,11 @@
 // A glob completeness check + a @Controller discovery scan (FIX-05,
 // refined by FIX-06 (file, name) identity and FIX-07 AST discovery,
 // bound to the scan set by FIX-08) +
-// a 39-handler tripwire catch controllers or handlers added without
-// updating this scan on purpose.
+// a 42-handler tripwire catch controllers or handlers added without
+// updating this scan on purpose. FIX-M03-03-02 adds the REVERSE
+// direction: every M03-03 OpenAPI operation must have a scanned
+// handler — a documented-but-unbuilt endpoint used to pass silently
+// because the scan only looked at handlers, never at the spec.
 
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -55,6 +59,7 @@ import { JwtAuthGuard } from "../auth/jwt-auth.guard";
 import { PermissionsCatalogController } from "../permissions-catalog/permissions-catalog.controller";
 import {
   AdminProductsController,
+  IdentifiersController,
   ProductsController,
 } from "../products/products.controller";
 import { PublicRateLimitGuard } from "../products/public-rate-limit.guard";
@@ -167,6 +172,15 @@ const SCANNED_CONTROLLERS: readonly ScannedController[] = [
     controller: ProductsController,
     file: "products/products.controller.ts",
     name: "ProductsController",
+  },
+  {
+    // M03-03 Step 2: the public identifier lookup lives in the same
+    // file as the products controllers — 9 controller files, 13
+    // entries. The 2 identifier admin endpoints are handlers of
+    // ProductsController (same file, same entry).
+    controller: IdentifiersController,
+    file: "products/products.controller.ts",
+    name: "IdentifiersController",
   },
   {
     // M06-07 Step 2: the audit-log read endpoint (12th RBAC endpoint,
@@ -304,8 +318,10 @@ const EXPECTED_PUBLIC_ALLOWLIST_SIZE = 35;
 
 // Expected handler count (brief §2.2, counted from code):
 // App 2 + Auth 4 + Roles 6 + Catalog 1 + Users 4 + Products 7 +
-// AuditLogs 1 (M06-07 Step 2) + Categories 7 + Brands 7 (M03-02 Step 2).
-const EXPECTED_HANDLER_COUNT = 39;
+// AuditLogs 1 (M06-07 Step 2) + Categories 7 + Brands 7 (M03-02 Step 2)
+// + Identifiers 3 (M03-03 Step 2: POST/DELETE identifiers on
+// ProductsController + GET lookup on IdentifiersController).
+const EXPECTED_HANDLER_COUNT = 42;
 const EXPECTED_CATALOG_SIZE = 39;
 
 const METHOD_NAMES: Record<number, HttpMethod | undefined> = {
@@ -551,6 +567,37 @@ export function classifyHandler(
   };
 }
 
+// FIX-M03-03-02 (Step 0 parity hole): the scan above only looks at
+// handlers — an OpenAPI operation with NO handler passes silently
+// (the 3 M03-03 identifier endpoints were documented but unbuilt and
+// the tripwire still passed). This helper walks the spec in the
+// REVERSE direction and returns every declared operation
+// ("METHOD /api/v1/...") with no scanned handler. A blanket check over
+// all 100 operations is out of scope: 39 non-provisional operations
+// (vehicles, articles, orders, search, fitments, redirects, dashboard)
+// are declared in OpenAPI but belong to future tasks and are not built
+// yet. The test below asserts only the 3 M03-03 operations, plus a
+// negative control with a synthetic doc.
+export function openApiOperationsWithoutHandler(
+  openApi: OpenApiDoc,
+  handlers: ScannedHandler[],
+): string[] {
+  const have = new Set(
+    handlers.map(
+      (handler) => `${handler.httpMethod.toUpperCase()} ${handler.fullPath}`,
+    ),
+  );
+  const missing: string[] = [];
+  for (const [pathTemplate, operations] of Object.entries(openApi.paths)) {
+    for (const [method, operation] of Object.entries(operations)) {
+      if (typeof operation !== "object" || operation === null) continue;
+      const key = `${method.toUpperCase()} ${openApi.basePath}${pathTemplate}`;
+      if (!have.has(key)) missing.push(key);
+    }
+  }
+  return missing.sort();
+}
+
 function walkTsFiles(srcDir: string): string[] {
   const found: string[] = [];
   const walk = (dir: string): void => {
@@ -740,7 +787,7 @@ describe("guard coverage (M06-05, AC-05)", () => {
     }
   });
 
-  it("scans exactly 39 handlers (App 2 + Auth 4 + Roles 6 + Catalog 1 + Users 4 + Products 7 + AuditLogs 1 + Categories 7 + Brands 7)", () => {
+  it("scans exactly 42 handlers (App 2 + Auth 4 + Roles 6 + Catalog 1 + Users 4 + Products 7 + AuditLogs 1 + Categories 7 + Brands 7 + Identifiers 3)", () => {
     expect(handlers).toHaveLength(EXPECTED_HANDLER_COUNT);
   });
 
@@ -752,10 +799,43 @@ describe("guard coverage (M06-05, AC-05)", () => {
     const violations = results.filter((entry) => !entry.result.ok);
     expect(violations).toEqual([]);
     const groups = results.map((entry) => entry.result.group);
-    expect(groups.filter((group) => group === "b-permission")).toHaveLength(25);
-    expect(groups.filter((group) => group === "a-public")).toHaveLength(10);
+    expect(groups.filter((group) => group === "b-permission")).toHaveLength(27);
+    expect(groups.filter((group) => group === "a-public")).toHaveLength(11);
     expect(groups.filter((group) => group === "c-jwt-only")).toHaveLength(2);
     expect(groups.filter((group) => group === "system")).toHaveLength(2);
+  });
+
+  it("every M03-03 OpenAPI operation has a scanned handler (FIX-M03-03-02 parity)", () => {
+    // The Step 0 hole: OpenAPI can declare an operation no handler
+    // implements, and the handler-only scan passes silently. This test
+    // checks the REVERSE direction for the M03-03 operations — each
+    // one must have a real scanned handler. (A blanket check over all
+    // 100 operations is out of scope: future-task operations such as
+    // /search, /vehicles and /orders are declared in OpenAPI but not
+    // built yet; they stay provisional or belong to later tasks.)
+    const missing = openApiOperationsWithoutHandler(openApi, handlers);
+    for (const op of [
+      "POST /api/v1/products/{productId}/identifiers",
+      "DELETE /api/v1/products/{productId}/identifiers/{identifierId}",
+      "GET /api/v1/identifiers/lookup",
+    ]) {
+      expect(missing).not.toContain(op);
+    }
+  });
+
+  it("negative control: an OpenAPI operation with no handler is flagged by the parity check (FIX-M03-03-02)", () => {
+    // Proves the parity helper is not vacuous: a synthetic doc that
+    // adds one declared-but-unbuilt operation must report it.
+    const docWithRogueOp: OpenApiDoc = {
+      ...openApi,
+      paths: {
+        ...openApi.paths,
+        "/identifiers/fake": { get: { "x-required-permission": null } },
+      },
+    };
+    expect(openApiOperationsWithoutHandler(docWithRogueOp, handlers)).toContain(
+      "GET /api/v1/identifiers/fake",
+    );
   });
 
   it("every admin code in OpenAPI is in the permission catalog (except '*')", () => {
@@ -797,7 +877,7 @@ describe("guard coverage (M06-05, AC-05)", () => {
     expect(missing).toEqual([]);
   });
 
-  it("discovers exactly the 12 production @Controller classes (FIX-05/FIX-06/FIX-07/FIX-08)", () => {
+  it("discovers exactly the 13 production @Controller classes (FIX-05/FIX-06/FIX-07/FIX-08)", () => {
     const srcDir = path.resolve(__dirname, "..");
     // FIX-08: the identities compared here are derived from the SAME
     // single SCANNED_CONTROLLERS structure that feeds scanController(),

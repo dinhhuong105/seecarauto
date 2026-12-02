@@ -6,13 +6,15 @@ import { RbacModule } from "../rbac/rbac.module";
 import { RedisModule } from "../redis/redis.module";
 import {
   AdminProductsController,
+  IdentifiersController,
   ProductsController,
 } from "./products.controller";
 import { ProductsService } from "./products.service";
 import { PublicRateLimitGuard } from "./public-rate-limit.guard";
 
-// ProductsModule (M03-01, Stage 2 B2) — the 7 Products endpoints (5
-// admin + 2 public). Imports RbacModule (PermissionsGuard,
+// ProductsModule (M03-01, Stage 2 B2) — the 10 Products endpoints (5
+// admin + 2 public + M03-03: 2 identifier admin + 1 public lookup).
+// Imports RbacModule (PermissionsGuard,
 // RbacAuditService — reused, never re-implemented), AuthModule
 // (JwtAuthGuard), PermissionsModule (PermissionService — RbacModule
 // imports it but does not re-export it, so this module imports it
@@ -29,7 +31,11 @@ import { PublicRateLimitGuard } from "./public-rate-limit.guard";
     RedisModule,
     QueueModule,
   ],
-  controllers: [AdminProductsController, ProductsController],
+  controllers: [
+    AdminProductsController,
+    ProductsController,
+    IdentifiersController,
+  ],
   providers: [ProductsService, PublicRateLimitGuard],
   // PublicRateLimitGuard is exported so later public endpoints
   // (M03-02 categories/brands) reuse the same 100/min/IP guard

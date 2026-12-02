@@ -201,6 +201,29 @@ export function toAdminProductSummary(
   return { ...toProductSummary(row), status: row.status };
 }
 
+/** Single identifier row -> the OpenAPI ProductIdentifier shape. */
+export function toProductIdentifier(item: {
+  id: string;
+  productId: string;
+  identifierType: string;
+  identifierValue: string;
+  normalizedValue: string;
+  issuingMakeId: string | null;
+  issuingBrandId: string | null;
+  isPrimary: boolean;
+}): ProductIdentifierView {
+  return {
+    id: item.id,
+    productId: item.productId,
+    identifierType: item.identifierType,
+    identifierValue: item.identifierValue,
+    normalizedValue: item.normalizedValue,
+    issuingMakeId: item.issuingMakeId,
+    issuingBrandId: item.issuingBrandId,
+    isPrimary: item.isPrimary,
+  };
+}
+
 export function toProductDetail(row: ProductDetailRow): ProductDetailView {
   const images: ProductImageView[] = [...row.images]
     .sort((a, b) => a.sortOrder - b.sortOrder)
@@ -210,16 +233,8 @@ export function toProductDetail(row: ProductDetailRow): ProductDetailView {
       altText: image.altText,
       displayOrder: image.sortOrder,
     }));
-  const identifiers: ProductIdentifierView[] = row.identifiers.map((item) => ({
-    id: item.id,
-    productId: item.productId,
-    identifierType: item.identifierType,
-    identifierValue: item.identifierValue,
-    normalizedValue: item.normalizedValue,
-    issuingMakeId: item.issuingMakeId,
-    issuingBrandId: item.issuingBrandId,
-    isPrimary: item.isPrimary,
-  }));
+  const identifiers: ProductIdentifierView[] =
+    row.identifiers.map(toProductIdentifier);
   const fitments: FitmentView[] = row.fitments.map((fitment) => {
     const vehicle = fitment.vehicleApplication;
     return {

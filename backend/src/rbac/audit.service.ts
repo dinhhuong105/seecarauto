@@ -17,10 +17,15 @@ import { RbacException, type RbacValidationDetail } from "./rbac.errors";
 // BRAND) — same helper, same rules. The 7 RBAC + 3 product actions and
 // their behaviour are unchanged.
 //
+// M03-03 (GAP-11, D-04) extends it NARROWLY with the 2 identifier
+// actions (product.identifier_added / product.identifier_removed,
+// entityType PRODUCT) — same helper, same rules. Never substitute
+// product.updated: the identifier actions keep their own semantics.
+//
 // Rules enforced here, in one place:
 // - Action must be one of the catalog actions (7 RBAC + 3 product +
-//   6 category/brand); entityType must match the action's entity
-//   (role.* -> ROLE, user.* -> USER, product.* -> PRODUCT,
+//   6 category/brand + 2 identifier); entityType must match the action's
+//   entity (role.* -> ROLE, user.* -> USER, product.* -> PRODUCT,
 //   category.* -> CATEGORY, brand.* -> BRAND).
 // - actorId/entityId must be UUIDs (the AuditLog columns are UUID).
 // - before/after may only contain permission data (codes, granted flags,
@@ -42,6 +47,8 @@ export const RBAC_AUDIT_ACTIONS = [
   "product.created",
   "product.updated",
   "product.deleted",
+  "product.identifier_added",
+  "product.identifier_removed",
   "category.created",
   "category.updated",
   "category.deleted",

@@ -47,7 +47,7 @@ describe("recordRbacAudit", () => {
     });
   });
 
-  it("accepts all 16 catalog actions with the matching entityType (7 RBAC + 3 product + 6 category/brand, M03-02 GAP-08)", async () => {
+  it("accepts all 18 catalog actions with the matching entityType (7 RBAC + 3 product + 2 identifier + 6 category/brand, M03-02 GAP-08 + M03-03 GAP-11)", async () => {
     const tx = makeTx();
     for (const action of RBAC_AUDIT_ACTIONS) {
       const entityType = action.startsWith("role.")
@@ -61,7 +61,7 @@ describe("recordRbacAudit", () => {
               : "USER";
       await recordRbacAudit(tx, baseInput({ action, entityType }));
     }
-    expect(tx.auditLog.create).toHaveBeenCalledTimes(16);
+    expect(tx.auditLog.create).toHaveBeenCalledTimes(18);
   });
 
   it("rejects a category.* action with entityType PRODUCT", async () => {

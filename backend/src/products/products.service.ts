@@ -24,14 +24,20 @@ import {
   toAdminProductSummary,
   toProductAuditSnapshot,
   toProductDetail,
+  toProductIdentifier,
   toProductSummary,
   type AdminProductSummaryView,
   type ProductDetailRow,
   type ProductDetailView,
+  type ProductIdentifierView,
   type ProductSummaryRow,
   type ProductSummaryView,
 } from "./products.mapper";
-import type { CreateProductDto } from "./dto/create-product.dto";
+import type {
+  CreateProductDto,
+  CreateProductIdentifierDto,
+} from "./dto/create-product.dto";
+import type { LookupIdentifierQueryDto } from "./dto/lookup-identifier-query.dto";
 import type { UpdateProductDto } from "./dto/update-product.dto";
 import type {
   ListProductsQueryDto,
@@ -39,8 +45,9 @@ import type {
 } from "./dto/list-products-query.dto";
 import type { ListAdminProductsQueryDto } from "./dto/list-admin-products-query.dto";
 
-// ProductsService (M03-01, Stage 2 B2) — the backend for the 7 Products
-// endpoints (5 admin + 2 public). It owns product rows + their
+// ProductsService (M03-01, Stage 2 B2) — the backend for the 10 Products
+// endpoints (5 admin + 2 public + M03-03: 2 identifier admin + 1 public
+// lookup). It owns product rows + their
 // identifiers (created atomically in POST, GAP-01); brands/categories/
 // makes are only referenced (FK Restrict) and never created here.
 //
@@ -121,6 +128,41 @@ export interface MutationResult {
   searchEnqueued: boolean;
 }
 
+export interface IdentifierMutationResult {
+  data: ProductIdentifierView;
+  /** False when the products cache could not be invalidated (logged). */
+  cacheInvalidated: boolean;
+  /** False when the catalog-sync job could not be enqueued (logged). */
+  searchEnqueued: boolean;
+}
+
+/**
+ * Audit snapshot for one identifier row (M03-03, D-04): the same fields
+ * for product.identifier_added / product.identifier_removed. No secret
+ * — the audit helper refuses credential-like keys anyway.
+ */
+function toIdentifierAuditSnapshot(item: {
+  id: string;
+  productId: string;
+  identifierType: string;
+  identifierValue: string;
+  normalizedValue: string;
+  issuingMakeId: string | null;
+  issuingBrandId: string | null;
+  isPrimary: boolean;
+}): Record<string, unknown> {
+  return {
+    id: item.id,
+    productId: item.productId,
+    identifierType: item.identifierType,
+    identifierValue: item.identifierValue,
+    normalizedValue: item.normalizedValue,
+    issuingMakeId: item.issuingMakeId,
+    issuingBrandId: item.issuingBrandId,
+    isPrimary: item.isPrimary,
+  };
+}
+
 function clampPagination(
   pageInput?: number,
   limitInput?: number,
@@ -166,14 +208,32 @@ function assertUuidField(value: string, field: string): void {
  * `product_identifiers_issuer_matrix`): validated here first so a bad
  * issuer fails fast with 400 VALIDATION_ERROR instead of a CHECK
  * violation. Returns every violation found (one 400 for the whole body).
+ *
+ * M03-03 (D-02): a value that normalizes to empty (separator-only,
+ * e.g. "---") is rejected here too, before any DB access — otherwise
+ * the empty `normalizedValue` hits the DB CHECK and surfaces as 503.
+ *
+ * `fieldName` names the field in the 400 details: the create path
+ * uses `identifiers[i].<field>` (nested array), the single-add path
+ * uses the bare field name (`value`, `issuingMakeId`, ...).
  */
 function validateIdentifierIssuers(
-  items: CreateProductDto["identifiers"],
+  items: CreateProductIdentifierDto[] | undefined,
+  fieldName: (index: number, field: string) => string = (i, f) =>
+    `identifiers[${i}].${f}`,
 ): { field: string; code: string; message: string }[] {
   const details: { field: string; code: string; message: string }[] = [];
   if (items === undefined) return details;
   items.forEach((item, i) => {
-    const field = (f: string) => `identifiers[${i}].${f}`;
+    const field = (f: string) => fieldName(i, f);
+    if (normalizeSearchCode(item.value) === "") {
+      details.push({
+        field: field("value"),
+        code: "INVALID_FORMAT",
+        message:
+          "Giá trị mã sau khi chuẩn hóa không được rỗng (chỉ gồm dấu phân cách).",
+      });
+    }
     switch (item.type) {
       case "OEM_NUMBER":
         if (!item.issuingMakeId) {
@@ -235,7 +295,7 @@ function validateIdentifierIssuers(
     const key = `${item.type}:${normalizeSearchCode(item.value)}`;
     if (seen.has(key)) {
       details.push({
-        field: `identifiers[${i}].value`,
+        field: fieldName(i, "value"),
         code: "DUPLICATE_IDENTIFIER",
         message: "Mã định danh trùng lặp trong cùng một sản phẩm.",
       });
@@ -297,6 +357,22 @@ export class ProductsService {
     const issuerDetails = validateIdentifierIssuers(input.identifiers);
     if (issuerDetails.length > 0) {
       throw ProductsException.validationError(issuerDetails);
+    }
+    // M03-03 (D-01): the SKU is stored normalized (uppercase, separators
+    // stripped) — the clash check and the stored value use the same
+    // normalized form, so normalization-equivalent SKUs cannot coexist.
+    // A SKU that normalizes to empty ("---", whitespace-only) is a 400
+    // here, never a DB CHECK violation surfacing as 503 (D-02).
+    const normalizedSku = normalizeSearchCode(input.sku);
+    if (normalizedSku === "") {
+      throw ProductsException.validationError([
+        {
+          field: "sku",
+          code: "INVALID_FORMAT",
+          message:
+            "SKU sau khi chuẩn hóa không được rỗng (chỉ gồm dấu phân cách).",
+        },
+      ]);
     }
     const identifiers = input.identifiers ?? [];
     const primaryFlags = resolvePrimaryFlags(identifiers);
@@ -389,7 +465,7 @@ export class ProductsService {
             }
           }
           const skuClash = await tx.product.findFirst({
-            where: { sku: input.sku },
+            where: { sku: normalizedSku },
             select: { id: true },
           });
           if (skuClash !== null) {
@@ -398,7 +474,7 @@ export class ProductsService {
           const status = input.status ?? "DRAFT";
           const product = await tx.product.create({
             data: {
-              sku: input.sku,
+              sku: normalizedSku,
               name: input.name,
               slug,
               description: input.description ?? null,
@@ -803,6 +879,288 @@ export class ProductsService {
     const cacheInvalidated = await this.invalidateProductCache();
     const searchEnqueued = await this.enqueueCatalogSync(productId, "delete");
     return { cacheInvalidated, searchEnqueued };
+  }
+
+  // --------------------------------------------- IDENTIFIER ENDPOINTS
+
+  /**
+   * Adds one identifier to an existing product (M03-03, AC-16). The
+   * product row is locked FIRST (SELECT ... FOR UPDATE) so a concurrent
+   * delete cannot slip in between the existence check and the insert.
+   * `isPrimary: true` demotes the previous primary of the same type IN
+   * THE SAME transaction (else the one-primary partial unique index
+   * rejects the insert). The audit row (product.identifier_added) is
+   * written in the same transaction (RB-06).
+   */
+  async addProductIdentifier(
+    productId: string,
+    input: CreateProductIdentifierDto,
+    actorId: string,
+  ): Promise<IdentifierMutationResult> {
+    assertUuidField(productId, "productId");
+    assertUuidField(actorId, "actorId");
+    const issuerDetails = validateIdentifierIssuers([input], (_i, f) => f);
+    if (issuerDetails.length > 0) {
+      throw ProductsException.validationError(issuerDetails);
+    }
+    const normalizedValue = normalizeSearchCode(input.value);
+    let created: {
+      id: string;
+      productId: string;
+      identifierType: string;
+      identifierValue: string;
+      normalizedValue: string;
+      issuingMakeId: string | null;
+      issuingBrandId: string | null;
+      isPrimary: boolean;
+    };
+    try {
+      created = await this.prisma.$transaction(async (tx) => {
+        const locked = await tx.$queryRaw<{ id: string }[]>`
+          SELECT id FROM products WHERE id = ${productId}::uuid
+          AND deleted_at IS NULL FOR UPDATE`;
+        if (locked.length === 0) {
+          throw ProductsException.productNotFound();
+        }
+        // Issuer rows must exist (FK Restrict would fail later with
+        // P2003 — check first for a clear 400).
+        if (input.issuingMakeId) {
+          const make = await tx.vehicleMake.findUnique({
+            where: { id: input.issuingMakeId },
+            select: { id: true },
+          });
+          if (make === null) {
+            throw ProductsException.validationError([
+              {
+                field: "issuingMakeId",
+                code: "NOT_FOUND",
+                message: "Hãng xe phát hành không tồn tại.",
+              },
+            ]);
+          }
+        }
+        if (input.issuingBrandId) {
+          const issuerBrand = await tx.brand.findUnique({
+            where: { id: input.issuingBrandId },
+            select: { id: true },
+          });
+          if (issuerBrand === null) {
+            throw ProductsException.validationError([
+              {
+                field: "issuingBrandId",
+                code: "NOT_FOUND",
+                message: "Thương hiệu phát hành không tồn tại.",
+              },
+            ]);
+          }
+        }
+        // MPN uniqueness across products (partial unique index).
+        if (input.type === "MANUFACTURER_PART_NUMBER") {
+          const clash = await tx.productIdentifier.findFirst({
+            where: {
+              identifierType: "MANUFACTURER_PART_NUMBER",
+              normalizedValue,
+              issuingBrandId: input.issuingBrandId ?? undefined,
+            },
+            select: { id: true },
+          });
+          if (clash !== null) {
+            throw ProductsException.validationError([
+              {
+                field: "value",
+                code: "DUPLICATE_IDENTIFIER",
+                message: "Mã MPN này đã tồn tại cho thương hiệu phát hành này.",
+              },
+            ]);
+          }
+        }
+        const duplicate = await tx.productIdentifier.findFirst({
+          where: {
+            productId,
+            identifierType: input.type,
+            normalizedValue,
+          },
+          select: { id: true },
+        });
+        if (duplicate !== null) {
+          throw ProductsException.validationError([
+            {
+              field: "value",
+              code: "DUPLICATE_IDENTIFIER",
+              message: "Mã định danh này đã tồn tại trên sản phẩm.",
+            },
+          ]);
+        }
+        if (input.isPrimary === true) {
+          await tx.productIdentifier.updateMany({
+            where: {
+              productId,
+              identifierType: input.type,
+              isPrimary: true,
+            },
+            data: { isPrimary: false },
+          });
+        }
+        const row = await tx.productIdentifier.create({
+          data: {
+            productId,
+            identifierType: input.type,
+            identifierValue: input.value,
+            normalizedValue,
+            issuingMakeId: input.issuingMakeId ?? null,
+            issuingBrandId: input.issuingBrandId ?? null,
+            isPrimary: input.isPrimary === true,
+          },
+        });
+        await this.audit.record(tx, {
+          actorId,
+          action: "product.identifier_added",
+          entityType: "PRODUCT",
+          entityId: productId,
+          before: null,
+          after: toIdentifierAuditSnapshot(row),
+        });
+        return row;
+      });
+    } catch (error) {
+      if (error instanceof ProductsException) throw error;
+      if (uniqueViolationTargets(error) !== null) {
+        // Identifier unique (or the MPN partial index) raced in.
+        throw ProductsException.validationError([
+          {
+            field: "value",
+            code: "DUPLICATE_IDENTIFIER",
+            message: "Mã định danh trùng lặp.",
+          },
+        ]);
+      }
+      this.logger.error(
+        `addProductIdentifier failed for ${productId}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+      throw ProductsException.serviceUnavailable(5);
+    }
+    const cacheInvalidated = await this.invalidateProductCache();
+    const searchEnqueued = await this.enqueueCatalogSync(productId, "upsert");
+    return {
+      data: toProductIdentifier(created),
+      cacheInvalidated,
+      searchEnqueued,
+    };
+  }
+
+  /**
+   * Deletes one identifier (M03-03, AC-17, D-05/D-06). The identifier
+   * must belong to the product — splicing an identifier id from another
+   * product answers 404, never a cross-product delete. Deleting the
+   * only primary leaves zero primaries: no auto-pick, no auto-promote.
+   * The audit row (product.identifier_removed) is written in the same
+   * transaction (RB-06).
+   */
+  async deleteProductIdentifier(
+    productId: string,
+    identifierId: string,
+    actorId: string,
+  ): Promise<{
+    cacheInvalidated: boolean;
+    searchEnqueued: boolean;
+  }> {
+    assertUuidField(productId, "productId");
+    assertUuidField(identifierId, "identifierId");
+    assertUuidField(actorId, "actorId");
+    try {
+      await this.prisma.$transaction(async (tx) => {
+        const locked = await tx.$queryRaw<{ id: string }[]>`
+          SELECT id FROM products WHERE id = ${productId}::uuid
+          AND deleted_at IS NULL FOR UPDATE`;
+        if (locked.length === 0) {
+          throw ProductsException.productNotFound();
+        }
+        const existing = await tx.productIdentifier.findFirst({
+          where: { id: identifierId, productId },
+        });
+        if (existing === null) {
+          throw ProductsException.productNotFound();
+        }
+        await tx.productIdentifier.delete({ where: { id: identifierId } });
+        await this.audit.record(tx, {
+          actorId,
+          action: "product.identifier_removed",
+          entityType: "PRODUCT",
+          entityId: productId,
+          before: toIdentifierAuditSnapshot(existing),
+          after: null,
+        });
+      });
+    } catch (error) {
+      if (error instanceof ProductsException) throw error;
+      this.logger.error(
+        `deleteProductIdentifier failed for ${productId}/${identifierId}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+      throw ProductsException.serviceUnavailable(5);
+    }
+    const cacheInvalidated = await this.invalidateProductCache();
+    const searchEnqueued = await this.enqueueCatalogSync(productId, "upsert");
+    return { cacheInvalidated, searchEnqueued };
+  }
+
+  /**
+   * Public exact lookup by code (M03-03, AC-18, D-03). The code is
+   * normalized with the same function, then matched exactly on
+   * `normalizedValue` — no fuzzy matching on any code type (FR-036).
+   * `type=SKU` reads `products.sku` (at most 1 product); other types
+   * read `product_identifiers` (several products for one OEM — PD-03).
+   * Only PUBLISHED, non-soft-deleted products are returned; no match
+   * answers `data: []`, never 404. Deliberately NOT cached: an exact
+   * lookup must reflect the latest state, and the rate limit (not a
+   * cache TTL) is what protects this endpoint.
+   */
+  async lookupIdentifiers(
+    query: LookupIdentifierQueryDto,
+  ): Promise<{ data: ProductSummaryView[] }> {
+    const normalizedCode = normalizeSearchCode(query.code);
+    if (normalizedCode === "") {
+      throw ProductsException.validationError([
+        {
+          field: "code",
+          code: "INVALID_FORMAT",
+          message:
+            "Mã cần tra sau khi chuẩn hóa không được rỗng (chỉ gồm dấu phân cách).",
+        },
+      ]);
+    }
+    if (query.type === "SKU") {
+      const row = await this.prisma.product.findFirst({
+        where: {
+          sku: normalizedCode,
+          deletedAt: null,
+          status: "PUBLISHED",
+        },
+        include: PRODUCT_SUMMARY_INCLUDE,
+      });
+      return {
+        data:
+          row === null
+            ? []
+            : [toProductSummary(row as unknown as ProductSummaryRow)],
+      };
+    }
+    const rows = await this.prisma.productIdentifier.findMany({
+      where: {
+        identifierType: query.type,
+        normalizedValue: normalizedCode,
+        product: { deletedAt: null, status: "PUBLISHED" },
+      },
+      include: { product: { include: PRODUCT_SUMMARY_INCLUDE } },
+      orderBy: [
+        { product: { publishedAt: "desc" } },
+        { product: { id: "asc" } },
+      ],
+    });
+    return {
+      data: rows.map((row) =>
+        toProductSummary(row.product as unknown as ProductSummaryRow),
+      ),
+    };
   }
 
   // -------------------------------------------------------- PUBLIC LIST

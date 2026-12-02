@@ -20,12 +20,19 @@ import {
 import { JwtAuthGuard, type RequestWithAdmin } from "../auth/jwt-auth.guard";
 import { PermissionsGuard } from "../rbac/permissions.guard";
 import { RequirePermission } from "../rbac/require-permission.decorator";
-import { CreateProductDto } from "./dto/create-product.dto";
+import {
+  CreateProductDto,
+  CreateProductIdentifierDto,
+} from "./dto/create-product.dto";
 import { ListAdminProductsQueryDto } from "./dto/list-admin-products-query.dto";
 import { ListProductsQueryDto } from "./dto/list-products-query.dto";
+import { LookupIdentifierQueryDto } from "./dto/lookup-identifier-query.dto";
 import { UpdateProductDto } from "./dto/update-product.dto";
 import { ProductsService } from "./products.service";
-import { PublicRateLimitGuard } from "./public-rate-limit.guard";
+import {
+  PublicRateLimitGuard,
+  UseRateLimitKind,
+} from "./public-rate-limit.guard";
 
 // Products endpoints (M03-01, Stage 2 B2 — API_SPEC §11.2, OpenAPI
 // Products). Route paths follow the B2 order (§2A): the 5 admin
@@ -33,7 +40,10 @@ import { PublicRateLimitGuard } from "./public-rate-limit.guard";
 // in brief §10 — the brief §2.1 / API_SPEC / OpenAPI originally placed
 // the 3 admin mutations under `/api/v1/products`; API_SPEC/OpenAPI are
 // updated to the order's paths in B2). The 2 public endpoints live
-// under `/api/v1/products`.
+// under `/api/v1/products`. M03-03 adds 2 admin identifier endpoints
+// under `/api/v1/products/{productId}/identifiers` (the contract paths,
+// NOT /admin — see the note on ProductsController) and the public
+// lookup under `/api/v1/identifiers/lookup` (IdentifiersController).
 //
 // Admin handlers stack JwtAuthGuard (authentication + adminAuthed rate
 // limit, 300/min/account) + PermissionsGuard (@RequirePermission with
@@ -152,6 +162,67 @@ export class AdminProductsController {
 export class ProductsController {
   constructor(private readonly productsService: ProductsService) {}
 
+  // M03-03: identifier admin endpoints live under /products (not
+  // /admin/products) — the contract paths (API_SPEC §11.2, OpenAPI) are
+  // POST /api/v1/products/{productId}/identifiers and DELETE
+  // /api/v1/products/{productId}/identifiers/{identifierId}. They are
+  // admin-only despite the public-looking prefix: JwtAuthGuard +
+  // PermissionsGuard with products.update, exactly like the admin
+  // mutations under /admin/products.
+  @Post(":productId/identifiers")
+  @UseGuards(JwtAuthGuard, PermissionsGuard)
+  @RequirePermission("products.update")
+  @ApiBearerAuth()
+  @ApiOperation({ summary: "Thêm mã định danh cho sản phẩm (admin)" })
+  @ApiResponse({ status: 201, description: "Mã định danh đã thêm" })
+  @ApiResponse({ status: 400, description: "Input không hợp lệ" })
+  @ApiResponse({ status: 401, description: "Chưa đăng nhập" })
+  @ApiResponse({ status: 403, description: "Không có quyền products.update" })
+  @ApiResponse({ status: 404, description: "Sản phẩm không tồn tại" })
+  async addProductIdentifier(
+    @Param("productId") productId: string,
+    @Body() body: CreateProductIdentifierDto,
+    @Req() req: RequestWithAdmin,
+  ) {
+    const admin = requireAdmin(req);
+    const { data } = await this.productsService.addProductIdentifier(
+      productId,
+      body,
+      admin.userId,
+    );
+    return { data };
+  }
+
+  @Delete(":productId/identifiers/:identifierId")
+  @HttpCode(204)
+  @UseGuards(JwtAuthGuard, PermissionsGuard)
+  @RequirePermission("products.update")
+  @ApiBearerAuth()
+  @ApiOperation({ summary: "Xóa mã định danh (admin)" })
+  @ApiResponse({ status: 204, description: "Đã xóa mã định danh" })
+  @ApiResponse({
+    status: 400,
+    description: "productId hoặc identifierId không phải UUID",
+  })
+  @ApiResponse({ status: 401, description: "Chưa đăng nhập" })
+  @ApiResponse({ status: 403, description: "Không có quyền products.update" })
+  @ApiResponse({
+    status: 404,
+    description: "Sản phẩm hoặc mã định danh không tồn tại",
+  })
+  async deleteProductIdentifier(
+    @Param("productId") productId: string,
+    @Param("identifierId") identifierId: string,
+    @Req() req: RequestWithAdmin,
+  ): Promise<void> {
+    const admin = requireAdmin(req);
+    await this.productsService.deleteProductIdentifier(
+      productId,
+      identifierId,
+      admin.userId,
+    );
+  }
+
   @Get()
   @UseGuards(PublicRateLimitGuard)
   @ApiOperation({ summary: "Danh sách sản phẩm (lọc, sắp xếp, phân trang)" })
@@ -186,4 +257,32 @@ function requireAdmin(req: RequestWithAdmin) {
     throw new Error("JwtAuthGuard did not attach admin");
   }
   return admin;
+}
+
+// M03-03: public identifier lookup (API_SPEC §11.5, OpenAPI
+// lookupIdentifier, D-03). Same file as the products controllers so the
+// guard-coverage glob still counts 9 controller files. The guard is
+// exactly PublicRateLimitGuard with the `identifierLookup` kind
+// (100/min/IP, fail-closed) — the tripwire only allows this guard
+// class on public handlers.
+@ApiTags("Search")
+@Controller("identifiers")
+export class IdentifiersController {
+  constructor(private readonly productsService: ProductsService) {}
+
+  @Get("lookup")
+  @UseGuards(PublicRateLimitGuard)
+  @UseRateLimitKind("identifierLookup")
+  @ApiOperation({
+    summary: "Tra cứu chính xác theo mã (SKU/OEM/MPN/Part Number/Alternate)",
+  })
+  @ApiResponse({ status: 200, description: "Sản phẩm khớp mã chính xác" })
+  @ApiResponse({
+    status: 400,
+    description: "Thiếu type/code hoặc mã không hợp lệ",
+  })
+  @ApiResponse({ status: 429, description: "Vượt rate limit tra cứu" })
+  async lookupIdentifiers(@Query() query: LookupIdentifierQueryDto) {
+    return this.productsService.lookupIdentifiers(query);
+  }
 }

@@ -18,7 +18,8 @@ import { RedisService } from "./redis.service";
 //   door to login/order-code brute force.
 // - Which kinds are fail-closed: adminLoginIp, adminLoginAccount,
 //   adminRefreshIp, adminRefreshAccount (M02-05 D-05), orderLookupIp,
-//   orderLookupCode (explicit in §16), plus contact and createOrder
+//   orderLookupCode (explicit in §16), identifierLookup (M03-03 D-03),
+//   plus contact and createOrder
 //   (DECIDED — Henry approved 27/11/2026 per ChatGPT's FIX-04 proposal
 //   in the M02-02 review; API_SPEC §16 updated accordingly).
 
@@ -31,6 +32,7 @@ export type RateLimitKind =
   | "adminRefreshAccount"
   | "orderLookupIp"
   | "orderLookupCode"
+  | "identifierLookup"
   | "search"
   | "contact"
   | "createOrder"
@@ -58,6 +60,11 @@ export const RATE_LIMIT_RULES: Record<RateLimitKind, RateLimitRule> = {
   },
   orderLookupIp: { limit: 10, windowSeconds: 60, policy: "fail-closed" },
   orderLookupCode: { limit: 5, windowSeconds: 60, policy: "fail-closed" },
+  // Identifier lookup (M03-03, D-03 / API_SPEC §16): the public GET
+  // default 100/min/IP, but fail-closed like order lookup — a Redis
+  // outage must not open the door to code brute force. No per-code
+  // limit (the spec sets none).
+  identifierLookup: { limit: 100, windowSeconds: 60, policy: "fail-closed" },
   search: { limit: 60, windowSeconds: 60, policy: "fail-open" },
   contact: { limit: 5, windowSeconds: 3600, policy: "fail-closed" },
   createOrder: { limit: 10, windowSeconds: 60, policy: "fail-closed" },

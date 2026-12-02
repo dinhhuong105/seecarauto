@@ -76,6 +76,10 @@ function makeTx(overrides: Record<string, unknown> = {}) {
     },
     productIdentifier: {
       findFirst: jest.fn().mockResolvedValue(null),
+      findMany: jest.fn().mockResolvedValue([]),
+      create: jest.fn(),
+      updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+      delete: jest.fn(),
     },
     product: {
       findFirst: jest.fn().mockResolvedValue(null),
@@ -99,6 +103,9 @@ function makeService(tx: unknown) {
       findFirst: jest.fn().mockResolvedValue(null),
       count: jest.fn(),
       findMany: jest.fn(),
+    },
+    productIdentifier: {
+      findMany: jest.fn().mockResolvedValue([]),
     },
     category: {
       findUnique: jest.fn().mockResolvedValue({ id: CATEGORY_ID }),
@@ -602,5 +609,461 @@ describe("ProductsService lists + public detail", () => {
     expect(result.slug).toBe("bom-nuoc-lam-mat");
     expect(result.specifications).toEqual([]);
     expect(result.fitmentNotice).toBe("NO_FITMENT_INFO");
+  });
+});
+
+function identifierRow(overrides: Record<string, unknown> = {}) {
+  return {
+    id: randomUUID(),
+    productId: PRODUCT_ID,
+    identifierType: "OEM_NUMBER",
+    identifierValue: "16100-0Y010",
+    normalizedValue: "161000Y010",
+    issuingMakeId: MAKE_ID,
+    issuingBrandId: null,
+    isPrimary: false,
+    ...overrides,
+  };
+}
+
+describe("ProductsService.createProduct SKU normalization (M03-03, D-01/D-02)", () => {
+  const baseInput = {
+    name: "Bơm nước làm mát",
+    sku: "SCA-000001",
+    categoryId: CATEGORY_ID,
+    brandId: BRAND_ID,
+    price: 550000,
+    availabilityStatus: "IN_STOCK" as const,
+  };
+
+  it("stores the SKU normalized (lowercase + separators -> uppercase, stripped)", async () => {
+    const tx = makeTx();
+    const { service } = makeService(tx);
+    const created = productRow({ sku: "SCA000001" });
+    (tx as { product: { create: jest.Mock } }).product.create.mockResolvedValue(
+      created,
+    );
+    const result = await service.createProduct(
+      { ...baseInput, sku: "sca-000_001" },
+      ACTOR,
+    );
+    const createArg = (tx as { product: { create: jest.Mock } }).product.create
+      .mock.calls[0][0];
+    expect(createArg.data.sku).toBe("SCA000001");
+    const findFirstArg = (tx as { product: { findFirst: jest.Mock } }).product
+      .findFirst.mock.calls[0][0];
+    expect(findFirstArg.where).toEqual({ sku: "SCA000001" });
+    expect(result.data.sku).toBe("SCA000001");
+  });
+
+  it("rejects a normalization-equivalent SKU with 409 SKU_DUPLICATE", async () => {
+    const tx = makeTx();
+    const { service } = makeService(tx);
+    (
+      tx as { product: { findFirst: jest.Mock } }
+    ).product.findFirst.mockResolvedValue({ id: randomUUID() });
+    const error = await service
+      .createProduct({ ...baseInput, sku: "sca_000001" }, ACTOR)
+      .catch((e: unknown) => e);
+    expectProductsError(error, 409, "SKU_DUPLICATE");
+  });
+
+  it("rejects a separator-only SKU with 400 INVALID_FORMAT without touching the DB", async () => {
+    const tx = makeTx();
+    const { service } = makeService(tx);
+    const error = await service
+      .createProduct({ ...baseInput, sku: "---" }, ACTOR)
+      .catch((e: unknown) => e);
+    expectProductsError(error, 400, "VALIDATION_ERROR");
+    expect(
+      (tx as { product: { findFirst: jest.Mock } }).product.findFirst,
+    ).not.toHaveBeenCalled();
+    expect(
+      (tx as { product: { create: jest.Mock } }).product.create,
+    ).not.toHaveBeenCalled();
+  });
+
+  it("rejects a whitespace-only SKU with 400 INVALID_FORMAT", async () => {
+    const tx = makeTx();
+    const { service } = makeService(tx);
+    const error = await service
+      .createProduct({ ...baseInput, sku: "   " }, ACTOR)
+      .catch((e: unknown) => e);
+    expectProductsError(error, 400, "VALIDATION_ERROR");
+  });
+
+  it("rejects a separator-only identifier value with 400 INVALID_FORMAT (not 503)", async () => {
+    const tx = makeTx();
+    const { service } = makeService(tx);
+    const error = await service
+      .createProduct(
+        {
+          ...baseInput,
+          identifiers: [
+            {
+              type: "OEM_NUMBER",
+              value: "---",
+              issuingMakeId: MAKE_ID,
+            },
+          ],
+        },
+        ACTOR,
+      )
+      .catch((e: unknown) => e);
+    expectProductsError(error, 400, "VALIDATION_ERROR");
+    expect(
+      (tx as { product: { create: jest.Mock } }).product.create,
+    ).not.toHaveBeenCalled();
+  });
+});
+
+describe("ProductsService.addProductIdentifier (M03-03, AC-16)", () => {
+  const addInput = {
+    type: "OEM_NUMBER" as const,
+    value: "16100-0y010",
+    issuingMakeId: MAKE_ID,
+  };
+
+  it("creates the identifier normalized + demotes the old primary + audits + invalidates + enqueues", async () => {
+    const tx = makeTx();
+    const { service, audit, cache, queueAdd } = makeService(tx);
+    const created = identifierRow({
+      identifierValue: "16100-0y010",
+      isPrimary: true,
+    });
+    (
+      tx as { productIdentifier: { create: jest.Mock } }
+    ).productIdentifier.create.mockResolvedValue(created);
+    const result = await service.addProductIdentifier(
+      PRODUCT_ID,
+      { ...addInput, isPrimary: true },
+      ACTOR,
+    );
+    const updateMany = (tx as { productIdentifier: { updateMany: jest.Mock } })
+      .productIdentifier.updateMany;
+    expect(updateMany).toHaveBeenCalledWith({
+      where: {
+        productId: PRODUCT_ID,
+        identifierType: "OEM_NUMBER",
+        isPrimary: true,
+      },
+      data: { isPrimary: false },
+    });
+    const createArg = (tx as { productIdentifier: { create: jest.Mock } })
+      .productIdentifier.create.mock.calls[0][0];
+    expect(createArg.data.normalizedValue).toBe("161000Y010");
+    expect(createArg.data.isPrimary).toBe(true);
+    expect(audit.record).toHaveBeenCalledWith(
+      tx,
+      expect.objectContaining({
+        actorId: ACTOR,
+        action: "product.identifier_added",
+        entityType: "PRODUCT",
+        entityId: PRODUCT_ID,
+      }),
+    );
+    expect(cache.invalidateModule).toHaveBeenCalledWith("products");
+    expect(queueAdd).toHaveBeenCalledWith(
+      "catalog-sync",
+      expect.objectContaining({
+        entityType: "product",
+        entityId: PRODUCT_ID,
+        action: "upsert",
+      }),
+    );
+    expect(result.data.normalizedValue).toBe("161000Y010");
+    expect(result.cacheInvalidated).toBe(true);
+    expect(result.searchEnqueued).toBe(true);
+  });
+
+  it("rejects a separator-only value with 400 INVALID_FORMAT without touching the DB", async () => {
+    const tx = makeTx();
+    const { service } = makeService(tx);
+    const error = await service
+      .addProductIdentifier(
+        PRODUCT_ID,
+        { type: "OEM_NUMBER", value: "---", issuingMakeId: MAKE_ID },
+        ACTOR,
+      )
+      .catch((e: unknown) => e);
+    expectProductsError(error, 400, "VALIDATION_ERROR");
+    expect((tx as { $queryRaw: jest.Mock }).$queryRaw).not.toHaveBeenCalled();
+  });
+
+  it("rejects a duplicate (type, normalizedValue) differing only by separators/case with 400 DUPLICATE_IDENTIFIER", async () => {
+    const tx = makeTx();
+    const { service } = makeService(tx);
+    (
+      tx as { productIdentifier: { findFirst: jest.Mock } }
+    ).productIdentifier.findFirst.mockResolvedValue(identifierRow());
+    const error = await service
+      .addProductIdentifier(
+        PRODUCT_ID,
+        { ...addInput, value: "16100 0Y010" },
+        ACTOR,
+      )
+      .catch((e: unknown) => e);
+    expectProductsError(error, 400, "VALIDATION_ERROR");
+    const details = (error as ProductsException).getResponse() as unknown as {
+      details: { code: string }[];
+    };
+    expect(details.details[0].code).toBe("DUPLICATE_IDENTIFIER");
+  });
+
+  it("rejects an MPN already used by another product for the same issuer with 400 DUPLICATE_IDENTIFIER", async () => {
+    const tx = makeTx();
+    const { service } = makeService(tx);
+    (
+      tx as { productIdentifier: { findFirst: jest.Mock } }
+    ).productIdentifier.findFirst.mockResolvedValue(
+      identifierRow({
+        identifierType: "MANUFACTURER_PART_NUMBER",
+        issuingBrandId: BRAND_ID,
+      }),
+    );
+    const error = await service
+      .addProductIdentifier(
+        PRODUCT_ID,
+        {
+          type: "MANUFACTURER_PART_NUMBER",
+          value: "04465-0K010",
+          issuingBrandId: BRAND_ID,
+        },
+        ACTOR,
+      )
+      .catch((e: unknown) => e);
+    expectProductsError(error, 400, "VALIDATION_ERROR");
+    const details = (error as ProductsException).getResponse() as unknown as {
+      details: { code: string }[];
+    };
+    expect(details.details[0].code).toBe("DUPLICATE_IDENTIFIER");
+  });
+
+  it("accepts the same MPN for a different issuer with 201", async () => {
+    const tx = makeTx();
+    const { service } = makeService(tx);
+    const otherBrand = randomUUID();
+    const created = identifierRow({
+      identifierType: "MANUFACTURER_PART_NUMBER",
+      identifierValue: "04465-0K010",
+      normalizedValue: "044650K010",
+      issuingMakeId: null,
+      issuingBrandId: otherBrand,
+    });
+    (
+      tx as { productIdentifier: { create: jest.Mock } }
+    ).productIdentifier.create.mockResolvedValue(created);
+    const result = await service.addProductIdentifier(
+      PRODUCT_ID,
+      {
+        type: "MANUFACTURER_PART_NUMBER",
+        value: "04465-0K010",
+        issuingBrandId: otherBrand,
+      },
+      ACTOR,
+    );
+    expect(result.data.normalizedValue).toBe("044650K010");
+    expect(result.data.issuingBrandId).toBe(otherBrand);
+  });
+
+  it("maps a raced MPN unique violation (P2002) to 400 DUPLICATE_IDENTIFIER", async () => {
+    const tx = makeTx();
+    const { service } = makeService(tx);
+    (
+      tx as { productIdentifier: { create: jest.Mock } }
+    ).productIdentifier.create.mockRejectedValue(
+      p2002(["identifier_type", "normalized_value", "issuing_brand_id"]),
+    );
+    const error = await service
+      .addProductIdentifier(
+        PRODUCT_ID,
+        {
+          type: "MANUFACTURER_PART_NUMBER",
+          value: "04465-0K010",
+          issuingBrandId: BRAND_ID,
+        },
+        ACTOR,
+      )
+      .catch((e: unknown) => e);
+    expectProductsError(error, 400, "VALIDATION_ERROR");
+    const details = (error as ProductsException).getResponse() as unknown as {
+      details: { code: string }[];
+    };
+    expect(details.details[0].code).toBe("DUPLICATE_IDENTIFIER");
+  });
+
+  it("rejects a bad issuer with 400 before the duplicate check", async () => {
+    const tx = makeTx();
+    const { service } = makeService(tx);
+    const error = await service
+      .addProductIdentifier(
+        PRODUCT_ID,
+        {
+          type: "OEM_NUMBER",
+          value: "16100-0Y010",
+          issuingBrandId: BRAND_ID,
+        },
+        ACTOR,
+      )
+      .catch((e: unknown) => e);
+    expectProductsError(error, 400, "VALIDATION_ERROR");
+  });
+
+  it("answers 404 for an unknown product", async () => {
+    const tx = makeTx();
+    const { service } = makeService(tx);
+    (tx as { $queryRaw: jest.Mock }).$queryRaw.mockResolvedValue([]);
+    const error = await service
+      .addProductIdentifier(PRODUCT_ID, addInput, ACTOR)
+      .catch((e: unknown) => e);
+    expectProductsError(error, 404, "PRODUCT_NOT_FOUND");
+  });
+});
+
+describe("ProductsService.deleteProductIdentifier (M03-03, AC-17)", () => {
+  it("deletes + audits + invalidates + enqueues", async () => {
+    const tx = makeTx();
+    const { service, audit, cache, queueAdd } = makeService(tx);
+    const existing = identifierRow({ isPrimary: true });
+    (
+      tx as { productIdentifier: { findFirst: jest.Mock } }
+    ).productIdentifier.findFirst.mockResolvedValue(existing);
+    const result = await service.deleteProductIdentifier(
+      PRODUCT_ID,
+      existing.id,
+      ACTOR,
+    );
+    expect(
+      (tx as { productIdentifier: { delete: jest.Mock } }).productIdentifier
+        .delete,
+    ).toHaveBeenCalledWith({ where: { id: existing.id } });
+    expect(audit.record).toHaveBeenCalledWith(
+      tx,
+      expect.objectContaining({
+        actorId: ACTOR,
+        action: "product.identifier_removed",
+        entityType: "PRODUCT",
+        entityId: PRODUCT_ID,
+        before: expect.objectContaining({ id: existing.id }),
+        after: null,
+      }),
+    );
+    expect(cache.invalidateModule).toHaveBeenCalledWith("products");
+    expect(queueAdd).toHaveBeenCalledWith(
+      "catalog-sync",
+      expect.objectContaining({
+        entityType: "product",
+        entityId: PRODUCT_ID,
+        action: "upsert",
+      }),
+    );
+    expect(result.cacheInvalidated).toBe(true);
+    expect(result.searchEnqueued).toBe(true);
+  });
+
+  it("answers 404 for an unknown product", async () => {
+    const tx = makeTx();
+    const { service } = makeService(tx);
+    (tx as { $queryRaw: jest.Mock }).$queryRaw.mockResolvedValue([]);
+    const error = await service
+      .deleteProductIdentifier(PRODUCT_ID, randomUUID(), ACTOR)
+      .catch((e: unknown) => e);
+    expectProductsError(error, 404, "PRODUCT_NOT_FOUND");
+  });
+
+  it("answers 404 for an unknown identifier (incl. cross-product id)", async () => {
+    const tx = makeTx();
+    const { service } = makeService(tx);
+    const error = await service
+      .deleteProductIdentifier(PRODUCT_ID, randomUUID(), ACTOR)
+      .catch((e: unknown) => e);
+    expectProductsError(error, 404, "PRODUCT_NOT_FOUND");
+    expect(
+      (tx as { productIdentifier: { delete: jest.Mock } }).productIdentifier
+        .delete,
+    ).not.toHaveBeenCalled();
+  });
+});
+
+describe("ProductsService.lookupIdentifiers (M03-03, AC-18)", () => {
+  it("type=SKU finds the published product by normalized SKU", async () => {
+    const tx = makeTx();
+    const { service, prisma } = makeService(tx);
+    (
+      prisma as unknown as { product: { findFirst: jest.Mock } }
+    ).product.findFirst.mockResolvedValue(productRow({ status: "PUBLISHED" }));
+    const result = await service.lookupIdentifiers({
+      type: "SKU",
+      code: "sca-000_001",
+    });
+    const findFirst = (
+      prisma as unknown as { product: { findFirst: jest.Mock } }
+    ).product.findFirst;
+    expect(findFirst.mock.calls[0][0].where).toEqual({
+      sku: "SCA000001",
+      deletedAt: null,
+      status: "PUBLISHED",
+    });
+    expect(result.data).toHaveLength(1);
+    expect(result.data[0].sku).toBe("SCA-000001");
+  });
+
+  it("type=SKU with no match answers data: [] (not 404)", async () => {
+    const tx = makeTx();
+    const { service } = makeService(tx);
+    const result = await service.lookupIdentifiers({
+      type: "SKU",
+      code: "NOPE-1",
+    });
+    expect(result.data).toEqual([]);
+  });
+
+  it("type=OEM_NUMBER returns every matching published product", async () => {
+    const tx = makeTx();
+    const { service, prisma } = makeService(tx);
+    const otherId = randomUUID();
+    (
+      prisma as unknown as { productIdentifier: { findMany: jest.Mock } }
+    ).productIdentifier.findMany.mockResolvedValue([
+      { product: productRow({ status: "PUBLISHED" }) },
+      { product: productRow({ id: otherId, status: "PUBLISHED" }) },
+    ]);
+    const result = await service.lookupIdentifiers({
+      type: "OEM_NUMBER",
+      code: "16100-0y010",
+    });
+    const findMany = (
+      prisma as unknown as { productIdentifier: { findMany: jest.Mock } }
+    ).productIdentifier.findMany;
+    expect(findMany.mock.calls[0][0].where).toEqual({
+      identifierType: "OEM_NUMBER",
+      normalizedValue: "161000Y010",
+      product: { deletedAt: null, status: "PUBLISHED" },
+    });
+    expect(result.data).toHaveLength(2);
+    expect(result.data.map((row) => row.id)).toEqual([PRODUCT_ID, otherId]);
+  });
+
+  it("a 1-char-off code answers data: []", async () => {
+    const tx = makeTx();
+    const { service } = makeService(tx);
+    const result = await service.lookupIdentifiers({
+      type: "OEM_NUMBER",
+      code: "16100-0Y011",
+    });
+    expect(result.data).toEqual([]);
+  });
+
+  it("rejects a separator-only code with 400 INVALID_FORMAT without touching the DB", async () => {
+    const tx = makeTx();
+    const { service, prisma } = makeService(tx);
+    const error = await service
+      .lookupIdentifiers({ type: "OEM_NUMBER", code: "---" })
+      .catch((e: unknown) => e);
+    expectProductsError(error, 400, "VALIDATION_ERROR");
+    expect(
+      (prisma as unknown as { productIdentifier: { findMany: jest.Mock } })
+        .productIdentifier.findMany,
+    ).not.toHaveBeenCalled();
   });
 });
