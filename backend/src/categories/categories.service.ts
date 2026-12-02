@@ -81,6 +81,10 @@ export type CategorySlugResolution =
   | { type: "tree"; tree: CategoryTreeView }
   | { type: "redirect"; newSlug: string };
 
+export type CategoryProductsResolution =
+  | { type: "list"; result: ProductListResult }
+  | { type: "redirect"; newSlug: string };
+
 @Injectable()
 export class CategoriesService {
   private readonly logger = new Logger(CategoriesService.name);
@@ -144,19 +148,43 @@ export class CategoriesService {
    *  Exactly GET /products with categorySlug fixed (API_SPEC §11.2) —
    *  delegated to ProductsService so the public product list stays
    *  exactly the M03-01 behaviour (GAP-09 B: no visibility filter
-   *  change). Hidden category -> 404. */
+   *  change). Hidden category -> 404. A slug that is no longer live
+   *  resolves through url_redirects -> 301 to the newest slug (FIX-BE-01,
+   *  GAP-04 A); the redirect target must exist AND be visible, otherwise
+   *  404 — the same rules as getPublicCategoryBySlug. */
   async listPublicCategoryProducts(
     slug: string,
     query: ListCategoryProductsQueryDto,
-  ): Promise<ProductListResult> {
+  ): Promise<CategoryProductsResolution> {
     const category = await this.prisma.category.findUnique({
       where: { slug },
       select: { id: true, isVisible: true },
     });
-    if (category === null || !category.isVisible) {
+    if (category !== null) {
+      if (!category.isVisible) {
+        throw CategoriesException.categoryNotFound();
+      }
+      return {
+        type: "list",
+        result: await this.products.listProducts({
+          ...query,
+          categorySlug: slug,
+        }),
+      };
+    }
+    const redirect = await findRedirect(
+      this.prisma,
+      RedirectEntity.CATEGORY,
+      slug,
+    );
+    if (redirect === null) throw CategoriesException.categoryNotFound();
+    const target = await this.prisma.category.findUnique({
+      where: { id: redirect.entityId },
+    });
+    if (target === null || !target.isVisible) {
       throw CategoriesException.categoryNotFound();
     }
-    return this.products.listProducts({ ...query, categorySlug: slug });
+    return { type: "redirect", newSlug: redirect.newSlug };
   }
 
   // ------------------------------------------------------------ ADMIN

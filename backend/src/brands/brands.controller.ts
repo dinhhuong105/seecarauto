@@ -18,11 +18,12 @@ import {
   ApiResponse,
   ApiTags,
 } from "@nestjs/swagger";
-import type { Response } from "express";
+import type { Request, Response } from "express";
 import { JwtAuthGuard, type RequestWithAdmin } from "../auth/jwt-auth.guard";
 import { PermissionsGuard } from "../rbac/permissions.guard";
 import { RequirePermission } from "../rbac/require-permission.decorator";
 import { PublicRateLimitGuard } from "../products/public-rate-limit.guard";
+import { redirectQueryString } from "../common/redirect.util";
 import { BrandsService } from "./brands.service";
 import {
   CreateBrandDto,
@@ -132,6 +133,11 @@ export class BrandsController {
   })
   @ApiResponse({ status: 200, description: "Danh sách sản phẩm + meta" })
   @ApiResponse({
+    status: 301,
+    description:
+      "Slug đã đổi — redirect tới slug mới nhất, giữ nguyên query string",
+  })
+  @ApiResponse({
     status: 404,
     description: "Thương hiệu không tồn tại hoặc đã ẩn",
   })
@@ -139,8 +145,23 @@ export class BrandsController {
   async listBrandProducts(
     @Param("slug") slug: string,
     @Query() query: ListBrandProductsQueryDto,
+    @Req() req: Request,
+    @Res() res: Response,
   ) {
-    return this.brandsService.listPublicBrandProducts(slug, query);
+    const result = await this.brandsService.listPublicBrandProducts(
+      slug,
+      query,
+    );
+    if (result.type === "redirect") {
+      // FIX-BE-01 (GAP-04 A): an old slug 301s to the newest slug's
+      // sub-list, keeping the caller's query string verbatim.
+      res.redirect(
+        301,
+        `/api/v1/brands/${result.newSlug}/products${redirectQueryString(req)}`,
+      );
+      return;
+    }
+    res.status(200).json(result.result);
   }
 
   @Patch(":slug")

@@ -1,5 +1,9 @@
 import type { Prisma } from "@prisma/client";
-import { applySlugChange, findRedirect } from "./redirect.util";
+import {
+  applySlugChange,
+  findRedirect,
+  redirectQueryString,
+} from "./redirect.util";
 
 // Redirect helper unit tests (M03-02 Step 2, GAP-04 A / FIX-M03-02-02).
 // The transaction client is mocked; the flatten + upsert rules are real.
@@ -100,5 +104,26 @@ describe("findRedirect", () => {
   it("returns null when there is no redirect row", async () => {
     const tx = makeTx();
     await expect(findRedirect(tx, "BRAND", "gone")).resolves.toBeNull();
+  });
+});
+
+describe("redirectQueryString", () => {
+  it("returns the raw query string verbatim, including the leading ?", () => {
+    expect(
+      redirectQueryString({
+        originalUrl:
+          "/api/v1/categories/e2e-a/products?page=2&limit=20&sort=newest",
+      }),
+    ).toBe("?page=2&limit=20&sort=newest");
+  });
+
+  it("returns an empty string when there is no query string", () => {
+    expect(
+      redirectQueryString({ originalUrl: "/api/v1/brands/e2e-a/products" }),
+    ).toBe("");
+  });
+
+  it("returns an empty string when originalUrl is missing", () => {
+    expect(redirectQueryString({})).toBe("");
   });
 });

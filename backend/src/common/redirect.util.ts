@@ -64,3 +64,15 @@ export async function findRedirect(
   });
   return row;
 }
+
+/**
+ * The raw query string (including the leading "?") of an incoming
+ * request, or "" when there is none. A 301 redirect target keeps the
+ * caller's query string verbatim (FIX-BE-01) — rebuilding it from the
+ * validated DTO would drop unknown params and re-encode values.
+ */
+export function redirectQueryString(req: { originalUrl?: string }): string {
+  const url = req.originalUrl ?? "";
+  const q = url.indexOf("?");
+  return q === -1 ? "" : url.slice(q);
+}

@@ -67,6 +67,10 @@ export type BrandSlugResolution =
   | { type: "summary"; summary: BrandSummaryView }
   | { type: "redirect"; newSlug: string };
 
+export type BrandProductsResolution =
+  | { type: "list"; result: ProductListResult }
+  | { type: "redirect"; newSlug: string };
+
 @Injectable()
 export class BrandsService {
   private readonly logger = new Logger(BrandsService.name);
@@ -129,19 +133,43 @@ export class BrandsService {
    *  Exactly GET /products with brandSlug fixed (API_SPEC §11.2) —
    *  delegated to ProductsService so the public product list stays
    *  exactly the M03-01 behaviour (GAP-09 B: no visibility filter
-   *  change). Hidden brand -> 404. */
+   *  change). Hidden brand -> 404. A slug that is no longer live
+   *  resolves through url_redirects -> 301 to the newest slug (FIX-BE-01,
+   *  GAP-04 A); the redirect target must exist AND be visible, otherwise
+   *  404 — the same rules as getPublicBrandBySlug. */
   async listPublicBrandProducts(
     slug: string,
     query: ListBrandProductsQueryDto,
-  ): Promise<ProductListResult> {
+  ): Promise<BrandProductsResolution> {
     const brand = await this.prisma.brand.findUnique({
       where: { slug },
       select: { id: true, isVisible: true },
     });
-    if (brand === null || !brand.isVisible) {
+    if (brand !== null) {
+      if (!brand.isVisible) {
+        throw BrandsException.brandNotFound();
+      }
+      return {
+        type: "list",
+        result: await this.products.listProducts({
+          ...query,
+          brandSlug: slug,
+        }),
+      };
+    }
+    const redirect = await findRedirect(
+      this.prisma,
+      RedirectEntity.BRAND,
+      slug,
+    );
+    if (redirect === null) throw BrandsException.brandNotFound();
+    const target = await this.prisma.brand.findUnique({
+      where: { id: redirect.entityId },
+    });
+    if (target === null || !target.isVisible) {
       throw BrandsException.brandNotFound();
     }
-    return this.products.listProducts({ ...query, brandSlug: slug });
+    return { type: "redirect", newSlug: redirect.newSlug };
   }
 
   // ------------------------------------------------------------ ADMIN

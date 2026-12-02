@@ -781,6 +781,113 @@ describe("Categories + Brands (e2e)", () => {
     });
   });
 
+  // --------------------------------- sub-list redirects (FIX-BE-01)
+
+  describe("sub-list redirect (FIX-BE-01 / GAP-04 A)", () => {
+    it("category sub-list with an old slug 301s to the new slug's sub-list", async () => {
+      const { token } = await adminWith([
+        "categories.create",
+        "categories.update",
+      ]);
+      const created = await createCategoryApi(token, { name: "E2E A" });
+      await req("patch", `/categories/${created.slug}`, token).send({
+        slug: "e2e-b",
+      });
+      const res = await req("get", `/categories/${created.slug}/products`);
+      expect(res.status).toBe(301);
+      expect(res.headers.location).toBe("/api/v1/categories/e2e-b/products");
+      expect((await req("get", "/categories/e2e-b/products")).status).toBe(200);
+    });
+
+    it("brand sub-list with an old slug 301s to the new slug's sub-list", async () => {
+      const { token } = await adminWith(["brands.create", "brands.update"]);
+      const created = await createBrandApi(token, { name: "E2E Hãng A" });
+      await req("patch", `/brands/${created.slug}`, token).send({
+        slug: "e2e-hang-b",
+      });
+      const res = await req("get", `/brands/${created.slug}/products`);
+      expect(res.status).toBe(301);
+      expect(res.headers.location).toBe("/api/v1/brands/e2e-hang-b/products");
+      expect((await req("get", "/brands/e2e-hang-b/products")).status).toBe(
+        200,
+      );
+    });
+
+    it("the query string is preserved on the sub-list redirect", async () => {
+      const { token } = await adminWith([
+        "categories.create",
+        "categories.update",
+      ]);
+      const created = await createCategoryApi(token, { name: "E2E A" });
+      await req("patch", `/categories/${created.slug}`, token).send({
+        slug: "e2e-b",
+      });
+      const res = await req(
+        "get",
+        `/categories/${created.slug}/products?page=2&limit=20&sort=newest`,
+      );
+      expect(res.status).toBe(301);
+      expect(res.headers.location).toBe(
+        "/api/v1/categories/e2e-b/products?page=2&limit=20&sort=newest",
+      );
+    });
+
+    it("slug changed twice: the oldest sub-list URL goes straight to the newest (no 2-hop)", async () => {
+      const { token } = await adminWith([
+        "categories.create",
+        "categories.update",
+      ]);
+      const created = await createCategoryApi(token, { name: "E2E A" });
+      await req("patch", `/categories/${created.slug}`, token).send({
+        slug: "e2e-b",
+      });
+      await req("patch", "/categories/e2e-b", token).send({ slug: "e2e-c" });
+      const oldest = await req("get", `/categories/${created.slug}/products`);
+      expect(oldest.status).toBe(301);
+      expect(oldest.headers.location).toBe("/api/v1/categories/e2e-c/products");
+      const middle = await req("get", "/categories/e2e-b/products");
+      expect(middle.status).toBe(301);
+      expect(middle.headers.location).toBe("/api/v1/categories/e2e-c/products");
+    });
+
+    it("sub-list redirect to a hard-deleted target -> 404", async () => {
+      const { token } = await adminWith([
+        "categories.create",
+        "categories.update",
+        "categories.delete",
+      ]);
+      const created = await createCategoryApi(token, { name: "E2E A" });
+      await req("patch", `/categories/${created.slug}`, token).send({
+        slug: "e2e-b",
+      });
+      expect((await req("delete", "/categories/e2e-b", token)).status).toBe(
+        204,
+      );
+      expect(
+        (await req("get", `/categories/${created.slug}/products`)).status,
+      ).toBe(404);
+      expect((await req("get", "/categories/e2e-b/products")).status).toBe(404);
+    });
+
+    it("sub-list redirect to a hidden target -> 404", async () => {
+      const { token } = await adminWith([
+        "categories.create",
+        "categories.update",
+      ]);
+      const created = await createCategoryApi(token, { name: "E2E A" });
+      await req("patch", `/categories/${created.slug}`, token).send({
+        slug: "e2e-b",
+      });
+      await req("patch", "/categories/e2e-b", token).send({
+        isVisible: false,
+      });
+      expect(
+        (await req("get", `/categories/${created.slug}/products`)).status,
+      ).toBe(404);
+      expect((await req("get", "/categories/e2e-b/products")).status).toBe(404);
+    });
+  });
+
   // ------------------------------------------------- delete matrix
 
   describe("delete matrix (GAP-01/GAP-02/GAP-12)", () => {
