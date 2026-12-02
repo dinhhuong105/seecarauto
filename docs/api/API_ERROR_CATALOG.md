@@ -124,4 +124,38 @@ Hai mã `LAST_SUPER_ADMIN` / `LAST_SUPER_ADMIN_ROLE` có hiệu lực từ M06-0
 1. Một tình huống chỉ có một error code duy nhất — không dùng `VALIDATION_ERROR` chung cho mọi lỗi 400 khi đã có code riêng (`SKU_DUPLICATE`, `EMPTY_CART`...).
 2. 400 = input sai (client sửa input là hết lỗi). 409 = xung đột trạng thái/dữ liệu (client phải thay đổi thao tác, không phải sửa input). 412 = điều kiện If-Match không thỏa (client tải lại rồi sửa tiếp). 422 = vi phạm quy tắc nghiệp vụ (client cần thực hiện bước nghiệp vụ trước — vd: xác nhận tiền rồi mới giao hàng). 423 = tài khoản bị khóa tạm (kèm `retryAfter`).
 3. Không tạo error code mới trong code M02 mà không ghi vào file này trước (Error Catalog là nguồn duy nhất của error code).
-4. `details` chỉ xuất hiện khi có thông tin từng trường cụ thể (validation, `CART_CHANGED`, `DUPLICATE_ORDER`); các lỗi khác không có `details`.
+4. `details` chỉ xuất hiện khi có thông tin từng trường cụ thể (validation, `CART_CHANGED`, `DUPLICATE_ORDER`); các lỗi khác không có `details`. Danh sách mã chi tiết trong `details[]` xem mục 13.
+
+## 13. Mã chi tiết trong `details[]` (M03-03 Stage 1, D-07)
+
+Các mã dưới đây **không phải mã lỗi top-level** — chúng chỉ xuất hiện trong `details: [{ field, code, message }]` của một lỗi top-level (chủ yếu `400 VALIDATION_ERROR`, một số trong `409`). Trường `error` ở tầng HTTP luôn là mã top-level (xem mục 12 và API_SPEC §12); client không được khớp `body.error` với các mã này (tiền lệ M06-04: test assert mã trong `details[]`, không assert `body.error` bằng `UNKNOWN_PERMISSION` / `DUPLICATE_PERMISSION`). Danh sách này liệt kê đúng các detail code implementation thực sự trả về tại HEAD `ce9498f` (đếm từ `code: "..."` trong `backend/src` + bảng map `CONSTRAINT_CODES` ở `backend/src/app-setup.ts`); thêm detail code mới thì ghi vào đây trước (quy tắc mục 12.3).
+
+| Detail code | Ý nghĩa | Xuất hiện trong | Top-level kèm theo |
+| --- | --- | --- | --- |
+| `REQUIRED` | Thiếu trường bắt buộc | ValidationPipe (`isNotEmpty`/`isDefined` → `REQUIRED`); service validation | `400 VALIDATION_ERROR` |
+| `INVALID_TYPE` | Giá trị không đúng kiểu (vd: gửi số cho trường chuỗi) | ValidationPipe (`isString` → `INVALID_TYPE`) | `400 VALIDATION_ERROR` |
+| `MIN_LENGTH` | Chuỗi ngắn hơn độ dài tối thiểu | ValidationPipe (`minLength` → `MIN_LENGTH`) | `400 VALIDATION_ERROR` |
+| `MAX_LENGTH` | Chuỗi dài hơn độ dài tối đa (vd: tên > 255, logoUrl > 1024) | ValidationPipe (`maxLength` → `MAX_LENGTH`) | `400 VALIDATION_ERROR` |
+| `INVALID_FORMAT` | Giá trị sai định dạng: UUID sai định dạng; **mã chỉ gồm dấu phân cách hoặc chuẩn hóa thành rỗng (SKU, identifier value — D-02, M03-03)** | ValidationPipe (`isUUID` → `INVALID_FORMAT`); `assertUuidField` ở các service; validation mã M03-03 | `400 VALIDATION_ERROR` |
+| `ISARRAY` | Giá trị phải là mảng | ValidationPipe (fallback `isArray` → `ISARRAY`) | `400 VALIDATION_ERROR` |
+| `ISBOOLEAN` | Giá trị phải là boolean | ValidationPipe (fallback `isBoolean` → `ISBOOLEAN`) | `400 VALIDATION_ERROR` |
+| `INVALID_RANGE` | Khoảng giá trị ngược hoặc ngoài khoảng cho phép (vd: minPrice > maxPrice) | Service validation (products, audit-logs) | `400 VALIDATION_ERROR` |
+| `INVALID_VALUE` | Giá trị không hợp lệ (không thuộc tập cho phép) | Audit helper validation | `400 VALIDATION_ERROR` |
+| `INVALID_SLUG` | Slug sai pattern (chỉ cho phép `[a-z0-9-]`) | Service validation (categories/brands) | `400 VALIDATION_ERROR` |
+| `UNSLUGIFIABLE` | Tên không tạo được slug (không có ký tự chữ/số) | Service validation (categories/brands) | `400 VALIDATION_ERROR` |
+| `NOT_FOUND` | Tham chiếu trong body không tồn tại (category/brand/issuer gửi kèm trong POST product) — dùng làm detail trong 400, không phải 404 top-level (vì đây là tham chiếu trong body, không phải resource trong path) | Service validation (products) | `400 VALIDATION_ERROR` |
+| `INVALID_ISSUER` | Mã định danh sai ma trận issuer (FIX-01 M01-02 — vd: OEM_NUMBER kèm `issuingBrandId`, MPN thiếu `issuingBrandId`) | Service validation (products) | `400 VALIDATION_ERROR` |
+| `DUPLICATE_IDENTIFIER` | Trùng mã định danh: trùng (type, `normalizedValue`) trong cùng sản phẩm hoặc cùng một POST; MPN trùng (cùng `normalizedValue` + cùng `issuingBrandId`) trên sản phẩm khác (D-08, M03-03) | Service validation (products) | `400 VALIDATION_ERROR` |
+| `DUPLICATE` | Trùng giá trị unique (vd: slug gửi tường minh bị trùng; mã đơn đã tạo) | Service validation (categories/brands); `DUPLICATE_ORDER` | `409 SLUG_DUPLICATE` / `409 DUPLICATE_ORDER` |
+| `CYCLE` | `parentId` tạo chu trình (trỏ chính mình hoặc hậu duệ) | Service validation (categories) | `400 VALIDATION_ERROR` |
+| `FORBIDDEN_FIELD` | Trường cấm xuất hiện trong `before`/`after` của audit (password/token/secret/hash) | Audit helper | `400 VALIDATION_ERROR` |
+| `UNKNOWN_PERMISSION` | Permission code không có trong catalog | PUT ngoại lệ theo tài khoản (M06-04) | `400 VALIDATION_ERROR` |
+| `DUPLICATE_PERMISSION` | Permission code trùng trong một request | PUT ngoại lệ theo tài khoản (M06-04) | `400 VALIDATION_ERROR` |
+| `UNKNOWN_ACTION` | Action không có trong catalog audit | Audit helper | `400 VALIDATION_ERROR` |
+| `ROLE_HAS_USERS` | Số tài khoản đang gán vai trò (kèm trong `details` để admin chuyển trước) | `DELETE /roles/{roleId}` (M06-02) | `409 ROLE_HAS_USERS` |
+| `CATEGORY_HAS_PRODUCTS` | Số sản phẩm trong danh mục (kèm trong `details` để admin chuyển trước) | `DELETE /categories/{slug}` (M03-02) | `409 CATEGORY_HAS_PRODUCTS` |
+| `CATEGORY_HAS_CHILDREN` | Số danh mục con (kèm trong `details` để admin chuyển/xóa trước) | `DELETE /categories/{slug}` (M03-02) | `409 CATEGORY_HAS_CHILDREN` |
+| `BRAND_HAS_PRODUCTS` | Số sản phẩm của thương hiệu (kèm trong `details` để admin chuyển trước) | `DELETE /brands/{slug}` (M03-02) | `409 BRAND_HAS_PRODUCTS` |
+| `PRODUCT_HAS_ORDERS` | Sản phẩm đã có trong đơn hàng (kèm trong `details`) | `DELETE /admin/products/{productId}` | `409 PRODUCT_HAS_ORDERS` |
+
+Ghi chú: `MIN_VALUE` chỉ xuất hiện trong ví dụ minh họa của `VALIDATION_ERROR` ở mục 1, hiện chưa có code nào sinh ra (constraint `@Min` của class-validator map thành `MIN` qua fallback ở `app-setup.ts`) — giữ nguyên ví dụ, không đổi semantics ở Stage 1; nếu implementation sau này sinh `MIN_VALUE` thật thì bổ sung vào bảng trên.

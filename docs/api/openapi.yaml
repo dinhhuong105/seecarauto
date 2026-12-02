@@ -1603,9 +1603,8 @@ paths:
       operationId: addProductIdentifier
       tags: [Products]
       summary: Thêm mã định danh cho sản phẩm (admin) — kèm ma trận issuer CHECK
+      description: "Thêm một mã định danh cho sản phẩm. Validation theo ma trận issuer CHECK (FIX-01): OEM_NUMBER bắt buộc issuingMakeId, không issuingBrandId; MANUFACTURER_PART_NUMBER bắt buộc issuingBrandId, không issuingMakeId; PART_NUMBER không issuingMakeId; ALTERNATE_NUMBER không issuingMakeId hay issuingBrandId. value chỉ gồm dấu phân cách hoặc chuẩn hóa thành rỗng → 400 VALIDATION_ERROR, detail INVALID_FORMAT (D-02). MPN trùng (cùng normalizedValue + cùng issuingBrandId trên sản phẩm khác) hoặc trùng (type, normalizedValue) trong cùng sản phẩm → 400 VALIDATION_ERROR, detail DUPLICATE_IDENTIFIER (D-08). isPrimary = true thì các identifier cùng type khác của sản phẩm tự bỏ primary trong cùng transaction. Ghi audit product.identifier_added (D-04)."
       x-required-permission: products.update
-      x-status: provisional
-      x-blocked-by: PD-04 (issuer Manufacturer vs Brand do Henry chốt — xem API_SPEC mục 21)
       security: [{ AdminAuth: [] }]
       parameters:
         - $ref: '#/components/parameters/ProductIdParam'
@@ -1618,7 +1617,7 @@ paths:
               required: [type, value]
               properties:
                 type: { type: string, enum: [PART_NUMBER, OEM_NUMBER, MANUFACTURER_PART_NUMBER, ALTERNATE_NUMBER] }
-                value: { type: string, minLength: 1 }
+                value: { type: string, minLength: 1, description: "Giá trị mã gốc; chuẩn hóa khi lưu (uppercase, bỏ khoảng trắng/gạch ngang/gạch dưới/dấu chấm); chỉ gồm dấu phân cách → 400 INVALID_FORMAT" }
                 issuingMakeId: { type: ["string", "null"], format: uuid }
                 issuingBrandId: { type: ["string", "null"], format: uuid }
                 isPrimary: { type: boolean, default: false }
@@ -1633,7 +1632,7 @@ paths:
                 properties:
                   data: { $ref: '#/components/schemas/ProductIdentifier' }
         '400':
-          description: Issuer sai ma trận CHECK hoặc mã không hợp lệ
+          description: Issuer sai ma trận CHECK, mã không hợp lệ (INVALID_FORMAT), trùng mã (DUPLICATE_IDENTIFIER) hoặc tham chiếu issuer không tồn tại
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
@@ -1652,11 +1651,30 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
+        '429':
+          description: Vượt rate limit admin (kèm header Retry-After)
+          headers:
+            Retry-After:
+              description: Số giây nên chờ trước khi thử lại
+              schema: { type: string, example: "60" }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '503':
+          description: Không xác minh được quyền / lỗi tạm thời (kèm header Retry-After)
+          headers:
+            Retry-After:
+              description: Số giây nên chờ trước khi thử lại (mặc định 5)
+              schema: { type: string, example: "5" }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
   /products/{productId}/identifiers/{identifierId}:
     delete:
       operationId: deleteProductIdentifier
       tags: [Products]
       summary: Xóa mã định danh (admin)
+      description: "Xóa một mã định danh khỏi sản phẩm. Identifier phải thuộc đúng product (ghép ID của identifier thuộc product khác → 404, D-06). Xóa identifier đang là primary không tự chọn primary mới — không type nào bắt buộc phải có primary (D-05). Ghi audit product.identifier_removed (D-04)."
       x-required-permission: products.update
       security: [{ AdminAuth: [] }]
       parameters:
@@ -1680,6 +1698,24 @@ paths:
               schema: { $ref: '#/components/schemas/Error' }
         '404':
           description: Sản phẩm hoặc mã định danh không tồn tại
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '429':
+          description: Vượt rate limit admin (kèm header Retry-After)
+          headers:
+            Retry-After:
+              description: Số giây nên chờ trước khi thử lại
+              schema: { type: string, example: "60" }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '503':
+          description: Không xác minh được quyền / lỗi tạm thời (kèm header Retry-After)
+          headers:
+            Retry-After:
+              description: Số giây nên chờ trước khi thử lại (mặc định 5)
+              schema: { type: string, example: "5" }
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
@@ -3721,9 +3757,8 @@ paths:
       operationId: lookupIdentifier
       tags: [Search]
       summary: Tra cứu chính xác theo mã (SKU/OEM/MPN/Part Number/Alternate) — không fuzzy
+      description: "Tra cứu chính xác theo mã: server chuẩn hóa code (uppercase, bỏ phân cách) rồi khớp normalizedValue chính xác, không fuzzy với mọi loại mã. Chỉ trả sản phẩm PUBLISHED và chưa soft-delete (D-03). type=SKU tra products.sku (tối đa 1 sản phẩm); các type khác tra product_identifiers (nhiều sản phẩm khi 1 OEM map nhiều sản phẩm — PD-03). Không có kết quả → data: [] (không 404). Rate limit 100 lần/phút/IP, fail-closed khi Redis lỗi (D-03)."
       x-required-permission: null
-      x-status: provisional
-      x-blocked-by: PD-02 (SKU), PD-03 (OEM_NUMBER), PD-04 (identifier issuer) — xem API_SPEC mục 21
       security: []
       parameters:
         - name: type
@@ -3733,7 +3768,7 @@ paths:
         - name: code
           in: query
           required: true
-          schema: { type: string, minLength: 1 }
+          schema: { type: string, minLength: 1, description: "Mã cần tra; chuẩn hóa trước khi khớp; chỉ gồm dấu phân cách → 400 INVALID_FORMAT" }
       responses:
         '200':
           description: Sản phẩm khớp mã chính xác (nhiều sản phẩm khi 1 OEM map nhiều sản phẩm — PD-03)
@@ -3747,7 +3782,25 @@ paths:
                     type: array
                     items: { $ref: '#/components/schemas/ProductSummary' }
         '400':
-          description: Thiếu type/code hoặc mã không hợp lệ
+          description: Thiếu type/code hoặc mã không hợp lệ (INVALID_FORMAT)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '429':
+          description: Vượt rate limit tra cứu (100 lần/phút/IP, kèm header Retry-After)
+          headers:
+            Retry-After:
+              description: Số giây nên chờ trước khi thử lại
+              schema: { type: string, example: "60" }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '503':
+          description: Dependency tạm thời không khả dụng (kèm header Retry-After)
+          headers:
+            Retry-After:
+              description: Số giây nên chờ trước khi thử lại (mặc định 5)
+              schema: { type: string, example: "5" }
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
