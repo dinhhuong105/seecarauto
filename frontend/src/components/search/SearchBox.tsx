@@ -195,6 +195,10 @@ function SearchBoxInner() {
       }
       // No focused item: let the form submit handle it.
     } else if (event.key === "Escape") {
+      // Prevent the browser's native search-field behaviour: Chrome
+      // clears a type="search" input on Escape. Escape must only close
+      // the dropdown and keep the keyword (plan §2.1/§4.2).
+      event.preventDefault();
       closeDropdown();
     } else if (event.key === "Tab") {
       closeDropdown();
