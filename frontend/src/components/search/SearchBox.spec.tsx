@@ -9,7 +9,7 @@
  * destination page is Step 3 and does not exist yet.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
 import SearchBox, { SEARCH_GUIDANCE_MESSAGE } from "./SearchBox";
 import { SUGGEST_ERROR_MESSAGE } from "./SuggestDropdown";
@@ -136,6 +136,23 @@ describe("SearchBox — display-only selection (RQ-61 chưa trả lời)", () =>
     expect(input).toHaveValue("Má phanh Toyota");
     expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
     expect(navState.push).not.toHaveBeenCalled();
+  });
+
+  it("gõ lại đúng từ khóa vừa tìm → dropdown mở lại từ kết quả đã có, không gọi suggest lần 2", async () => {
+    const fetchMock = mockFetch(fakeResponse(200, SUGGEST_OK));
+    render(<SearchBox />);
+    await typeAndWaitForSuggest("phanh");
+    const input = screen.getByRole("combobox");
+    await user.keyboard("{ArrowDown}");
+    await user.keyboard("{Enter}");
+    expect(input).toHaveValue("Má phanh Toyota");
+    // Re-type the same query synchronously (before the filled name's
+    // debounce can fire a suggest for it): the component must show the
+    // cached suggestions, not refetch.
+    fireEvent.change(input, { target: { value: "phanh" } });
+    await screen.findByRole("listbox");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(screen.getAllByRole("option")).toHaveLength(3);
   });
 
   it("click trên mục gợi ý → điền tên mục, đóng dropdown, KHÔNG navigation", async () => {

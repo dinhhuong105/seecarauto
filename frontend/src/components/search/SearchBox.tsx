@@ -92,6 +92,14 @@ function SearchBoxInner() {
   const lastCalledQ = useRef("");
   const abortRef = useRef<AbortController | null>(null);
   const requestedQ = useRef("");
+  // Latest-value mirrors for the suggest effect below: the effect
+  // intentionally runs only when the debounced query settles, but it
+  // must read the current cached suggestions / error state (same
+  // pattern as lastCalledQ / abortRef above).
+  const suggestionsRef = useRef<SuggestItem[]>([]);
+  suggestionsRef.current = suggestions;
+  const suggestErrorRef = useRef(false);
+  suggestErrorRef.current = suggestError;
 
   const dropdownVisible = open && (suggestError || suggestions.length > 0);
 
@@ -107,7 +115,17 @@ function SearchBoxInner() {
       setActiveIndex(-1);
       return;
     }
-    if (trimmed === lastCalledQ.current) return;
+    if (trimmed === lastCalledQ.current) {
+      // No new call — but if we already hold suggestions for this exact
+      // query (e.g. the user re-typed it right after picking an item,
+      // before the new debounced value could trigger a call), show
+      // them again instead of leaving the dropdown closed. No network
+      // call is made here; the cached results are reused.
+      if (suggestionsRef.current.length > 0 && !suggestErrorRef.current) {
+        setOpen(true);
+      }
+      return;
+    }
     abortRef.current?.abort();
     const controller = new AbortController();
     abortRef.current = controller;
@@ -247,8 +265,22 @@ function SearchBoxInner() {
             helperText={guidance ? SEARCH_GUIDANCE_MESSAGE : undefined}
             value={q}
             onChange={(event) => {
-              setQ(event.target.value);
+              const next = event.target.value;
+              setQ(next);
               setGuidance(false);
+              // Re-show cached suggestions immediately when the typed
+              // query is exactly the last one called (e.g. the user
+              // re-typed it right after picking an item, before the
+              // filled name's debounce could fire). No network call —
+              // the results already in state belong to this query.
+              if (
+                next.trim().length >= 2 &&
+                next.trim() === lastCalledQ.current &&
+                suggestions.length > 0 &&
+                !suggestError
+              ) {
+                setOpen(true);
+              }
             }}
             onKeyDown={handleKeyDown}
             onBlur={closeDropdown}
