@@ -12,6 +12,7 @@ export const FANPAGE_URL =
 export const PUBLIC_ROUTES = {
   home: "/",
   parts: "/parts",
+  search: "/search",
   brands: "/brands",
   vehicles: "/vehicles",
   blog: "/blog",
@@ -96,7 +97,10 @@ export const CACHE_TTL_SECONDS = {
   inventoryMax: 60, // 60s
 } as const;
 
-export function cacheKey(namespace: string, ...parts: (string | number)[]): string {
+export function cacheKey(
+  namespace: string,
+  ...parts: (string | number)[]
+): string {
   return ["seecarauto", namespace, ...parts].join(":");
 }
 

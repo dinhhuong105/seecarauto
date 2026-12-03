@@ -34,3 +34,23 @@ You can check out [the Next.js GitHub repository](https://github.com/vercel/next
 The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
 
 Check out our [Next.js deployment documentation](https://nextjs.org/docs/deployment) for more details.
+
+## SeeCar Auto — environment variables
+
+The public storefront calls the SeeCar Auto backend API directly from the
+browser (no proxy, no token — the search/catalogue endpoints are public).
+
+| Variable | Purpose | Default (local dev) |
+| --- | --- | --- |
+| `NEXT_PUBLIC_API_BASE_URL` | Base URL of the backend API (`GET /api/v1/search`, `/search/suggest`, `/categories`, `/brands`) | `http://localhost:3002` |
+
+Set it in a local `.env.local` (gitignored — never commit real values) or in
+the deployment environment. Example for local development:
+
+```bash
+NEXT_PUBLIC_API_BASE_URL=http://localhost:3002
+```
+
+The backend runs on port 3002 by default (`backend/src/main.ts`) and its CORS
+config already allows the frontend origin (`NEXT_PUBLIC_APP_URL`, default
+`http://localhost:3000`).
