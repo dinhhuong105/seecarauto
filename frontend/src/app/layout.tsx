@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import "./globals.css";
+import SiteHeader from "../components/search/SiteHeader";
 
 // M00: no next/font/google here — the build must not fetch fonts from the
 // network (the dev/CI network blocks fonts.googleapis.com, which fails
@@ -20,7 +21,10 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="vi">
-      <body className="font-sans antialiased">{children}</body>
+      <body className="font-sans antialiased">
+        <SiteHeader />
+        {children}
+      </body>
     </html>
   );
 }
