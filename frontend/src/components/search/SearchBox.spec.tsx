@@ -52,6 +52,76 @@ function mockFetch(response: Response) {
   return fetchMock;
 }
 
+// FIX-S2-RACE-01: one pending promise per query, resolved/rejected by
+// the test at a chosen moment. The mock deliberately IGNORES the
+// AbortSignal (worst case: the response already arrived before
+// `abort()`), so the tests prove the component's own guards, not
+// fetch's abort.
+type DeferredResponse = {
+  resolve: (value: Response) => void;
+  reject: (reason: unknown) => void;
+};
+
+function mockFetchDeferred() {
+  const pending = new Map<string, DeferredResponse[]>();
+  const fetchMock = vi.fn((input: unknown) => {
+    const url = new URL(String(input));
+    const q = url.searchParams.get("q") ?? "";
+    return new Promise<Response>((resolve, reject) => {
+      const list = pending.get(q) ?? [];
+      list.push({ resolve, reject });
+      pending.set(q, list);
+    });
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  return {
+    fetchMock,
+    /** Resolve the most recent still-pending request for `q`. */
+    resolveLatest(q: string, response: Response) {
+      const deferred = pending.get(q)?.pop();
+      if (!deferred) throw new Error(`no pending fetch for q=${q}`);
+      deferred.resolve(response);
+    },
+    /** Reject the most recent still-pending request for `q`. */
+    rejectLatest(q: string, reason: unknown) {
+      const deferred = pending.get(q)?.pop();
+      if (!deferred) throw new Error(`no pending fetch for q=${q}`);
+      deferred.reject(reason);
+    },
+  };
+}
+
+async function waitForFetchCount(
+  fetchMock: ReturnType<typeof mockFetchDeferred>["fetchMock"],
+  count: number,
+) {
+  await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(count), {
+    timeout: 3000,
+  });
+}
+
+const SUGGEST_OLD = {
+  data: [
+    {
+      type: "PRODUCT",
+      id: "44444444-4444-4444-8444-444444444444",
+      name: "Má phanh OLD",
+      slug: "ma-phanh-old",
+    },
+  ],
+};
+
+const SUGGEST_NEW = {
+  data: [
+    {
+      type: "PRODUCT",
+      id: "55555555-5555-4555-8555-555555555555",
+      name: "Lọc dầu NEW",
+      slug: "loc-dau-new",
+    },
+  ],
+};
+
 const SUGGEST_OK = {
   data: [
     {
@@ -294,5 +364,124 @@ describe("SearchBox — keyboard + clear + error", () => {
     navState.params = new URLSearchParams("q=lọc dầu động cơ");
     render(<SearchBox />);
     expect(screen.getByRole("combobox")).toHaveValue("lọc dầu động cơ");
+  });
+});
+
+describe("SearchBox — FIX-S2-RACE-01 (request cũ vs query mới)", () => {
+  it("request A đang chờ; gõ query B; A trả về TRONG debounce của B → KHÔNG hiện A", async () => {
+    const deferred = mockFetchDeferred();
+    render(<SearchBox />);
+    const input = screen.getByRole("combobox");
+    await user.type(input, "phanh");
+    await waitForFetchCount(deferred.fetchMock, 1);
+    // Gõ query B (đổi toàn bộ nội dung) — debounce của B bắt đầu chạy.
+    fireEvent.change(input, { target: { value: "lọc dầu" } });
+    // A trả về TRONG cửa sổ debounce 250ms của B.
+    deferred.resolveLatest("phanh", fakeResponse(200, SUGGEST_OLD));
+    await sleep(100);
+    expect(input).toHaveValue("lọc dầu");
+    expect(screen.queryByText("Má phanh OLD")).not.toBeInTheDocument();
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+    // Sau đó B trả về → dropdown hiện kết quả của B (tự sửa đúng).
+    await waitForFetchCount(deferred.fetchMock, 2);
+    deferred.resolveLatest("lọc dầu", fakeResponse(200, SUGGEST_NEW));
+    await screen.findByText("Lọc dầu NEW");
+    expect(screen.queryByText("Má phanh OLD")).not.toBeInTheDocument();
+  });
+
+  it("request A trả về SAU khi request B đã gửi → KHÔNG ghi đè kết quả của B", async () => {
+    const deferred = mockFetchDeferred();
+    render(<SearchBox />);
+    const input = screen.getByRole("combobox");
+    await user.type(input, "phanh");
+    await waitForFetchCount(deferred.fetchMock, 1);
+    fireEvent.change(input, { target: { value: "lọc dầu" } });
+    await waitForFetchCount(deferred.fetchMock, 2);
+    deferred.resolveLatest("lọc dầu", fakeResponse(200, SUGGEST_NEW));
+    await screen.findByText("Lọc dầu NEW");
+    // A trả về muộn — phải bị loại.
+    deferred.resolveLatest("phanh", fakeResponse(200, SUGGEST_OLD));
+    await sleep(150);
+    expect(screen.queryByText("Má phanh OLD")).not.toBeInTheDocument();
+    expect(screen.getByText("Lọc dầu NEW")).toBeInTheDocument();
+  });
+
+  it("gõ lại đúng từ khóa đã có kết quả → mở lại dropdown, không gọi suggest lần 2", async () => {
+    const deferred = mockFetchDeferred();
+    render(<SearchBox />);
+    const input = screen.getByRole("combobox");
+    await user.type(input, "phanh");
+    await waitForFetchCount(deferred.fetchMock, 1);
+    deferred.resolveLatest("phanh", fakeResponse(200, SUGGEST_OK));
+    await screen.findByRole("listbox");
+    await user.keyboard("{ArrowDown}");
+    await user.keyboard("{Enter}");
+    expect(input).toHaveValue("Má phanh Toyota");
+    fireEvent.change(input, { target: { value: "phanh" } });
+    await screen.findByRole("listbox");
+    expect(deferred.fetchMock).toHaveBeenCalledTimes(1);
+    expect(screen.getAllByRole("option")).toHaveLength(3);
+  });
+
+  it("abort request cũ → KHÔNG hiện trạng thái lỗi giả", async () => {
+    const deferred = mockFetchDeferred();
+    render(<SearchBox />);
+    const input = screen.getByRole("combobox");
+    await user.type(input, "phanh");
+    await waitForFetchCount(deferred.fetchMock, 1);
+    fireEvent.change(input, { target: { value: "lọc dầu" } });
+    // Request A bị abort khi gõ B; kể cả khi nó reject (mock bỏ qua
+    // AbortSignal) thì cũng không được hiện trạng thái lỗi.
+    deferred.rejectLatest("phanh", new Error("boom"));
+    await sleep(150);
+    expect(screen.queryByText(SUGGEST_ERROR_MESSAGE)).not.toBeInTheDocument();
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+    // B vẫn chạy bình thường sau đó.
+    await waitForFetchCount(deferred.fetchMock, 2);
+    deferred.resolveLatest("lọc dầu", fakeResponse(200, SUGGEST_NEW));
+    await screen.findByText("Lọc dầu NEW");
+  });
+
+  it("gõ query khác rồi quay lại query cũ trong lúc debounce → suggest được gọi lại cho query cũ", async () => {
+    const deferred = mockFetchDeferred();
+    render(<SearchBox />);
+    const input = screen.getByRole("combobox");
+    await user.type(input, "phanh");
+    await waitForFetchCount(deferred.fetchMock, 1);
+    // Gõ query khác → request A bị abort; rồi quay lại "phanh" ngay.
+    fireEvent.change(input, { target: { value: "lọc dầu" } });
+    fireEvent.change(input, { target: { value: "phanh" } });
+    // Debounce chạy lại: query cũ chưa từng được trả lời nên phải gọi lại.
+    await waitForFetchCount(deferred.fetchMock, 2);
+    const secondUrl = new URL(deferred.fetchMock.mock.calls[1][0] as string);
+    expect(secondUrl.searchParams.get("q")).toBe("phanh");
+    deferred.resolveLatest("phanh", fakeResponse(200, SUGGEST_OK));
+    await screen.findByRole("listbox");
+    expect(screen.getAllByRole("option")).toHaveLength(3);
+  });
+
+  it("kết quả cũ của query khác KHÔNG được mở lại dưới query hiện tại", async () => {
+    const deferred = mockFetchDeferred();
+    render(<SearchBox />);
+    const input = screen.getByRole("combobox");
+    await user.type(input, "phanh");
+    await waitForFetchCount(deferred.fetchMock, 1);
+    deferred.resolveLatest("phanh", fakeResponse(200, SUGGEST_OLD));
+    await screen.findByText("Má phanh OLD");
+    // Gõ query mới — request "lọc dầu" đang chờ, kết quả "phanh" vẫn
+    // còn trong state.
+    fireEvent.change(input, { target: { value: "lọc dầu" } });
+    await waitForFetchCount(deferred.fetchMock, 2);
+    // Gõ chen một query khác rồi quay lại "lọc dầu": kết quả "phanh"
+    // không được hiện dưới "lọc dầu".
+    fireEvent.change(input, { target: { value: "má" } });
+    fireEvent.change(input, { target: { value: "lọc dầu" } });
+    await sleep(100);
+    expect(screen.queryByText("Má phanh OLD")).not.toBeInTheDocument();
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+    // "lọc dầu" chưa từng được trả lời → gọi lại, rồi hiện kết quả mới.
+    await waitForFetchCount(deferred.fetchMock, 3);
+    deferred.resolveLatest("lọc dầu", fakeResponse(200, SUGGEST_NEW));
+    await screen.findByText("Lọc dầu NEW");
   });
 });

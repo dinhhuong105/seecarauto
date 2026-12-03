@@ -6,6 +6,15 @@
  *   query is >= 2 chars and different from the last call; the previous
  *   request is cancelled with AbortController and late responses for an
  *   old query are dropped (plan Rev 05 §3.2).
+ * - FIX-S2-RACE-01 (ChatGPT verdict on Step 2, 03/12): the old request
+ *   is invalidated the moment the input changes to a different query
+ *   (abort + `requestedQ` move in `onChange`, not only when the 250ms
+ *   debounced effect runs), and the dropdown closes at the same moment
+ *   — so a late response for the old query can no longer paint the
+ *   dropdown while the input already shows the new query. Cached
+ *   suggestions are only re-shown when they belong to the exact query
+ *   now typed (`suggestionsQ`); a call aborted while still in flight
+ *   is re-issued if the user comes back to the same query.
  * - A whitespace-only or < 2-char query never calls suggest (AC-03).
  *   Submitting such a query never calls `/search` — it shows the input
  *   guidance instead (AC-03).
@@ -88,10 +97,40 @@ function SearchBoxInner() {
   const [open, setOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(-1);
   const [guidance, setGuidance] = useState(false);
+  // FIX-S2-RACE-01: bumped when the user types back to the last called
+  // query whose request was aborted while still in flight. The debounced
+  // value is already that query, so the suggest effect below would not
+  // re-run on its own — the tick forces it to re-run and re-issue the
+  // call (see the `trimmed === lastCalledQ` branch).
+  const [reissueTick, setReissueTick] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
   const lastCalledQ = useRef("");
   const abortRef = useRef<AbortController | null>(null);
   const requestedQ = useRef("");
+  // FIX-S2-RACE-01: which query the cached `suggestions` (or the
+  // suggest error state) belong to. The re-show paths (onChange,
+  // onFocus, ArrowDown/Up, debounced effect) only reuse results that
+  // were fetched for the exact query now typed — never an older
+  // query's results left over while a newer request was in flight.
+  const suggestionsQ = useRef("");
+  // FIX-S2-RACE-01: whether the request for `lastCalledQ` ever settled
+  // (resolved or errored). A settled call owns the current dropdown
+  // state; only a call aborted while still in flight may be re-issued
+  // when the user comes back to the same query.
+  const lastCallSettled = useRef(false);
+  /**
+   * Invalidate the in-flight suggest request the moment the input
+   * becomes a different query. Called from `onChange` (typing),
+   * `selectItem` and `clearKeyword` — NOT only when the 250ms
+   * debounced effect runs. Two parts: (1) abort the fetch, so a real
+   * browser rejects it; (2) move `requestedQ` to the new query, so a
+   * response that already arrived (abort ignored) still fails the
+   * identity guard in `.then`/`.catch` below.
+   */
+  function invalidatePendingSuggest(nextQuery: string) {
+    abortRef.current?.abort();
+    requestedQ.current = nextQuery;
+  }
   // Latest-value mirrors for the suggest effect below: the effect
   // intentionally runs only when the debounced query settles, but it
   // must read the current cached suggestions / error state (same
@@ -109,6 +148,8 @@ function SearchBoxInner() {
       abortRef.current?.abort();
       abortRef.current = null;
       lastCalledQ.current = "";
+      lastCallSettled.current = false;
+      suggestionsQ.current = "";
       setSuggestions([]);
       setSuggestError(false);
       setOpen(false);
@@ -120,22 +161,42 @@ function SearchBoxInner() {
       // query (e.g. the user re-typed it right after picking an item,
       // before the new debounced value could trigger a call), show
       // them again instead of leaving the dropdown closed. No network
-      // call is made here; the cached results are reused.
-      if (suggestionsRef.current.length > 0 && !suggestErrorRef.current) {
+      // call is made here; the cached results are reused. The
+      // `suggestionsQ` check matters: results left over from an older
+      // query (its request still in flight when the user typed on)
+      // must never be re-shown under this query.
+      if (
+        suggestionsRef.current.length > 0 &&
+        !suggestErrorRef.current &&
+        suggestionsQ.current === trimmed
+      ) {
         setOpen(true);
+        return;
       }
-      return;
+      // A settled call (results, empty results, or an error) owns the
+      // current state — no second call. A call still in flight owns
+      // the dropdown too: its response will populate it.
+      if (lastCallSettled.current) return;
+      if (!abortRef.current?.signal.aborted) return;
+      // FIX-S2-RACE-01: the request for this exact query was aborted
+      // while the user briefly typed a different query, and it never
+      // settled — fall through and call suggest again instead of
+      // leaving the box empty for a query that was never answered.
+      lastCalledQ.current = "";
     }
     abortRef.current?.abort();
     const controller = new AbortController();
     abortRef.current = controller;
     requestedQ.current = trimmed;
     lastCalledQ.current = trimmed;
+    lastCallSettled.current = false;
     suggestProducts(trimmed, { signal: controller.signal })
       .then((result) => {
         // Drop late responses: only the newest request may update state.
         if (controller.signal.aborted) return;
         if (requestedQ.current !== trimmed) return;
+        lastCallSettled.current = true;
+        suggestionsQ.current = trimmed;
         setSuggestions(result.data);
         setSuggestError(false);
         setOpen(true);
@@ -147,12 +208,17 @@ function SearchBoxInner() {
           return;
         }
         if (controller.signal.aborted) return;
+        // FIX-S2-RACE-01: a rejection for an old query must not paint
+        // a fake error state under the new query either.
+        if (requestedQ.current !== trimmed) return;
+        lastCallSettled.current = true;
+        suggestionsQ.current = trimmed;
         setSuggestions([]);
         setSuggestError(true);
         setOpen(true);
         setActiveIndex(-1);
       });
-  }, [debouncedQ]);
+  }, [debouncedQ, reissueTick]);
 
   // Abort any in-flight suggest when the box unmounts.
   useEffect(() => {
@@ -168,6 +234,11 @@ function SearchBoxInner() {
 
   function selectItem(item: SuggestItem) {
     // DISPLAY-ONLY: fill the NAME, close, no submit, no navigation.
+    // FIX-S2-RACE-01: the box now holds a different query — the
+    // request for the typed query loses the right to update the UI
+    // immediately (its response must not reopen the dropdown under
+    // the filled name).
+    invalidatePendingSuggest(item.name);
     setQ(item.name);
     setGuidance(false);
     closeDropdown();
@@ -197,12 +268,15 @@ function SearchBoxInner() {
   function handleKeyDown(event: KeyboardEvent<HTMLInputElement>) {
     if (event.key === "ArrowDown") {
       event.preventDefault();
-      if (suggestions.length === 0) return;
+      // FIX-S2-RACE-01: only navigate results that belong to the query
+      // now in the box — never reopen an older query's results under
+      // a new keyword.
+      if (suggestions.length === 0 || suggestionsQ.current !== q.trim()) return;
       setOpen(true);
       setActiveIndex((prev) => Math.min(prev + 1, suggestions.length - 1));
     } else if (event.key === "ArrowUp") {
       event.preventDefault();
-      if (suggestions.length === 0) return;
+      if (suggestions.length === 0 || suggestionsQ.current !== q.trim()) return;
       setOpen(true);
       setActiveIndex((prev) => Math.max(prev - 1, -1));
     } else if (event.key === "Enter") {
@@ -224,10 +298,14 @@ function SearchBoxInner() {
   }
 
   function clearKeyword() {
+    // FIX-S2-RACE-01: the box is now empty — a late response for the
+    // old query must not reopen the dropdown.
+    invalidatePendingSuggest("");
     setQ("");
     setGuidance(false);
     // Clear stale suggestions immediately — otherwise the focus handler
     // below would re-open the dropdown with results for the old keyword.
+    suggestionsQ.current = "";
     setSuggestions([]);
     setSuggestError(false);
     closeDropdown();
@@ -272,20 +350,57 @@ function SearchBoxInner() {
               // query is exactly the last one called (e.g. the user
               // re-typed it right after picking an item, before the
               // filled name's debounce could fire). No network call —
-              // the results already in state belong to this query.
+              // the results already in state belong to this query
+              // (`suggestionsQ` proves it).
               if (
                 next.trim().length >= 2 &&
                 next.trim() === lastCalledQ.current &&
+                next.trim() === suggestionsQ.current &&
                 suggestions.length > 0 &&
                 !suggestError
               ) {
                 setOpen(true);
+              } else if (next.trim() !== lastCalledQ.current) {
+                // FIX-S2-RACE-01: a different query is now typed — the
+                // old request loses the right to update the UI
+                // immediately, without waiting for the 250ms debounce,
+                // and the dropdown closes so the old query's results
+                // are not displayed under the new keyword while the
+                // new request is still pending. (When the typed text
+                // equals the last called query but no cached results
+                // exist for it, the in-flight request is left alone:
+                // its response will populate the dropdown, or the
+                // debounced effect re-issues it if it was aborted
+                // while the user briefly typed something else.)
+                invalidatePendingSuggest(next.trim());
+                closeDropdown();
+              } else if (
+                suggestionsQ.current !== next.trim() &&
+                !lastCallSettled.current &&
+                abortRef.current?.signal.aborted
+              ) {
+                // FIX-S2-RACE-01: typed back to the last called query,
+                // but its request was aborted while still in flight and
+                // never settled — and the debounced value is already
+                // this query, so the suggest effect would not re-run on
+                // its own. Bump the tick so the effect re-runs and
+                // re-issues the call instead of leaving the box empty
+                // for a query that was never answered.
+                setReissueTick((tick) => tick + 1);
               }
             }}
             onKeyDown={handleKeyDown}
             onBlur={closeDropdown}
             onFocus={() => {
-              if (suggestError || suggestions.length > 0) setOpen(true);
+              // FIX-S2-RACE-01: only re-open results that belong to the
+              // query now in the box — never an older query's results
+              // under a new keyword.
+              if (
+                suggestionsQ.current === q.trim() &&
+                (suggestError || suggestions.length > 0)
+              ) {
+                setOpen(true);
+              }
             }}
           />
         </div>
