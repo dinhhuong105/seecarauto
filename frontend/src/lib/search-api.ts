@@ -38,13 +38,28 @@ export type AvailabilityStatus = "IN_STOCK" | "OUT_OF_STOCK";
 
 export type SortValue = "relevance" | "price_asc" | "price_desc" | "newest";
 
+export interface SearchBrandSummary {
+  id: string;
+  name: string;
+  slug: string;
+  logoUrl: string | null;
+  description: string | null;
+  isVisible: boolean;
+}
+
+export interface SearchCategorySummary {
+  id: string;
+  name: string;
+  slug: string;
+}
+
 export interface ProductSummary {
   id: string;
   sku: string;
   name: string;
   slug: string;
-  brand: string;
-  category: string;
+  brand: SearchBrandSummary;
+  category: SearchCategorySummary;
   /** Price in VND (integer). */
   price: number;
   availabilityStatus: AvailabilityStatus;

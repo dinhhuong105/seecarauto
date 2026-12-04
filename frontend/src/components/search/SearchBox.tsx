@@ -46,7 +46,8 @@ import {
 import { useRouter, useSearchParams } from "next/navigation";
 import { Input } from "@seecarauto/ui";
 import { suggestProducts, type SuggestItem } from "../../lib/search-api";
-import { buildSearchParams, useDebouncedValue } from "../../lib/search-utils";
+import { buildSearchParams } from "../../lib/search-utils";
+import { useDebouncedValue } from "../../lib/use-debounced-value";
 import SuggestDropdown from "./SuggestDropdown";
 
 export const SEARCH_LISTBOX_ID = "search-suggest-listbox";

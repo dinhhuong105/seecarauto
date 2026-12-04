@@ -12,7 +12,6 @@ import {
   matchTypeLabel,
   normalizePagination,
   parseSearchParams,
-  useDebouncedValue,
   type NormalizedPagination,
 } from "./search-utils";
 import type { MatchType } from "./search-api";
@@ -421,47 +420,5 @@ describe("formatPriceVnd", () => {
     expect(formatPriceVnd(550000)).toBe("550.000 ₫");
     expect(formatPriceVnd(1234567)).toBe("1.234.567 ₫");
     expect(formatPriceVnd(0)).toBe("0 ₫");
-  });
-});
-
-describe("useDebouncedValue (250ms, plan §6.4)", () => {
-  it("returns the latest value only after 250ms of no change", () => {
-    vi.useFakeTimers();
-    const { result, rerender } = renderHook(
-      ({ value }: { value: string }) => useDebouncedValue(value),
-      { initialProps: { value: "m" } },
-    );
-    expect(result.current).toBe("m");
-    rerender({ value: "má" });
-    expect(result.current).toBe("m");
-    act(() => {
-      vi.advanceTimersByTime(249);
-    });
-    expect(result.current).toBe("m");
-    act(() => {
-      vi.advanceTimersByTime(1);
-    });
-    expect(result.current).toBe("má");
-  });
-
-  it("restarts the timer on every keystroke (one update per burst)", () => {
-    vi.useFakeTimers();
-    const { result, rerender } = renderHook(
-      ({ value }: { value: string }) => useDebouncedValue(value),
-      { initialProps: { value: "m" } },
-    );
-    rerender({ value: "má" });
-    act(() => {
-      vi.advanceTimersByTime(200);
-    });
-    rerender({ value: "má " });
-    act(() => {
-      vi.advanceTimersByTime(200);
-    });
-    expect(result.current).toBe("m");
-    act(() => {
-      vi.advanceTimersByTime(50);
-    });
-    expect(result.current).toBe("má ");
   });
 });

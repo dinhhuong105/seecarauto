@@ -1,26 +1,16 @@
 /**
  * Search helpers (M03-09 Step 1).
  *
- * Pure helpers + one React hook. Nothing in this file touches the router:
+ * Pure helpers ONLY — no React imports at module level (scope change (A),
+ * approved by Henry 04/12/2026 per ChatGPT decision ~22:13 03/12:
+ * `useDebouncedValue` moved to `./use-debounced-value.ts` so the server
+ * helper can import this file without pulling React hooks into the RSC
+ * server graph). Nothing in this file touches the router:
  * `normalizePagination` only computes the canonical values — the
  * `SearchPageController` (Step 3) owns `router.replace` (FIX-P03-05).
  * `vehicleApplicationId` is NEVER trimmed here (FIX-09, option A).
  */
-import { useEffect, useState } from "react";
 import type { MatchType } from "./search-api";
-
-/**
- * Debounce a value (plan §6.4): the returned value only updates `delayMs`
- * after the input stops changing. Default 250ms for suggest.
- */
-export function useDebouncedValue<T>(value: T, delayMs = 250): T {
-  const [debounced, setDebounced] = useState(value);
-  useEffect(() => {
-    const timer = setTimeout(() => setDebounced(value), delayMs);
-    return () => clearTimeout(timer);
-  }, [value, delayMs]);
-  return debounced;
-}
 
 // ---------------------------------------------------------------------------
 // Search-page URL params (plan §3.1 — URL is the single source of truth)
