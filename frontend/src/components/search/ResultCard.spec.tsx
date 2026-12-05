@@ -1,14 +1,37 @@
 /**
- * Spec for ResultCard (M03-09 Step 3, plan §6.1).
- * Display-only: the product name is TEXT, never a link (RQ-61 default).
+ * Spec for ResultCard (M03-09 Step 3, plan §6.1; click-through added
+ * in M03-10 Step 3, plan §4.4).
  *
  * Real card content: name (h3), "SKU {sku} · {brand}" on one line,
  * price via formatPriceVnd, availability, and a badge ONLY for the
  * 5 exact match types (RQ-67, matchTypeLabel in search-utils).
  * No category line is rendered.
+ *
+ * Click-through (RQ-61(a) DECIDED, M03-10): the image and the name
+ * are links to `/products/<slug>?from=<backUrl>` when `backUrl` is
+ * given, plain `/products/<slug>` otherwise.
+ *
+ * `next/link` is mocked (SiteHeader pattern).
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
+
+vi.mock("next/link", () => ({
+  default: ({
+    href,
+    children,
+    ...rest
+  }: {
+    href: string;
+    children: React.ReactNode;
+  }) => (
+    // eslint-disable-next-line jsx-a11y/anchor-has-content
+    <a href={href} {...rest}>
+      {children}
+    </a>
+  ),
+}));
+
 import ResultCard from "./ResultCard";
 import type { ProductSummary } from "../../lib/search-api";
 
@@ -48,9 +71,28 @@ describe("ResultCard", () => {
     expect(screen.getByText("Còn hàng")).toBeInTheDocument();
   });
 
-  it("name is TEXT, not a link (no click-through, RQ-61 default)", () => {
-    const { container } = render(<ResultCard product={makeProduct()} />);
-    expect(container.querySelector("a")).toBeNull();
+  it("image + name are links to /products/<slug>?from=<backUrl> (RQ-61(a), M03-10 Step 3)", () => {
+    render(
+      <ResultCard product={makeProduct()} backUrl="/search?q=pha&page=1" />,
+    );
+    // Image link (named "Chưa có ảnh" when there is no image) + name link.
+    const links = screen.getAllByRole("link");
+    expect(links).toHaveLength(2);
+    for (const link of links) {
+      expect(link).toHaveAttribute(
+        "href",
+        "/products/ma-phanh?from=%2Fsearch%3Fq%3Dpha%26page%3D1",
+      );
+    }
+  });
+
+  it("no backUrl → plain /products/<slug> link, no ?from=", () => {
+    render(<ResultCard product={makeProduct()} />);
+    const links = screen.getAllByRole("link");
+    expect(links).toHaveLength(2);
+    for (const link of links) {
+      expect(link).toHaveAttribute("href", "/products/ma-phanh");
+    }
   });
 
   it("no image → 'Chưa có ảnh' placeholder", () => {

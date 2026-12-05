@@ -47,6 +47,22 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ replace: replaceMock, refresh: refreshMock }),
 }));
 
+vi.mock("next/link", () => ({
+  default: ({
+    href,
+    children,
+    ...rest
+  }: {
+    href: string;
+    children: React.ReactNode;
+  }) => (
+    // eslint-disable-next-line jsx-a11y/anchor-has-content
+    <a href={href} {...rest}>
+      {children}
+    </a>
+  ),
+}));
+
 vi.mock("../../lib/search-api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../lib/search-api")>();
   return {
@@ -262,6 +278,63 @@ describe("SearchPageController — startTransition (§6.6)", () => {
       expect(container.querySelector("[aria-busy='true']")).not.toBeNull(),
     );
     expect(screen.getByText("Má phanh")).toBeInTheDocument();
+  });
+});
+
+describe("SearchPageController — backUrl forwarding (M03-10 Step 3)", () => {
+  it("passes the canonical /search URL as backUrl to every card link", async () => {
+    render(
+      <SearchPageController
+        {...makeProps({
+          normalizedParams: {
+            q: "pha",
+            sort: "price_asc" as const,
+            page: 2,
+            limit: 20,
+          },
+        })}
+      />,
+    );
+    await waitFor(() =>
+      expect(
+        screen
+          .getAllByRole("link")
+          .filter((link) =>
+            link.getAttribute("href")?.startsWith("/products/"),
+          ),
+      ).toHaveLength(2),
+    );
+    const links = screen
+      .getAllByRole("link")
+      .filter((link) => link.getAttribute("href")?.startsWith("/products/"));
+    for (const link of links) {
+      expect(link).toHaveAttribute(
+        "href",
+        "/products/ma-phanh?from=%2Fsearch%3Fq%3Dpha%26sort%3Dprice_asc%26page%3D2%26limit%3D20",
+      );
+    }
+  });
+
+  it("default params → backUrl keeps q + page + limit", async () => {
+    render(<SearchPageController {...makeProps()} />);
+    await waitFor(() =>
+      expect(
+        screen
+          .getAllByRole("link")
+          .filter((link) =>
+            link.getAttribute("href")?.startsWith("/products/"),
+          ),
+      ).toHaveLength(2),
+    );
+    const links = screen
+      .getAllByRole("link")
+      .filter((link) => link.getAttribute("href")?.startsWith("/products/"));
+    for (const link of links) {
+      expect(link).toHaveAttribute(
+        "href",
+        "/products/ma-phanh?from=%2Fsearch%3Fq%3Dx%26page%3D1%26limit%3D20",
+      );
+    }
   });
 });
 

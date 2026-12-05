@@ -117,6 +117,11 @@ export default function SearchPageController(props: SearchPageControllerProps) {
     normalizedParams.categorySlug !== undefined ||
     normalizedParams.brandSlug !== undefined;
 
+  // M03-10 Step 3: the current /search URL (canonical, from the
+  // normalized params) is the `from` value the detail page links
+  // back to — never read from window.location.
+  const backUrl = canonicalUrl(normalizedParams);
+
   return (
     <div>
       <SearchFilters params={normalizedParams} onChange={handleFiltersChange} />
@@ -135,6 +140,7 @@ export default function SearchPageController(props: SearchPageControllerProps) {
         onPageChange={handlePageChange}
         onClearFilters={handleClearFilters}
         onGoToFirstPage={handleGoToFirstPage}
+        backUrl={backUrl}
       />
     </div>
   );

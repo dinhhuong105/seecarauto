@@ -10,6 +10,8 @@
  * - GET /api/v1/search/suggest (q)
  * - GET /api/v1/categories (public tree, visible only, no meta)
  * - GET /api/v1/brands (visible only, no meta)
+ * - GET /api/v1/products/{productIdOrSlug} (M03-10 Step 1 — public
+ *   product detail, PUBLISHED only; UUID tried first, then slug)
  *
  * `Retry-After` is NUMERIC SECONDS ONLY (plan §1.9/§6.2, FIX-P03-04):
  * the contract/code carry no HTTP-date form anywhere. The header is parsed
@@ -127,6 +129,91 @@ export interface BrandSummary {
   logoUrl: string | null;
   description: string | null;
   isVisible: boolean;
+}
+
+// ---------------------------------------------------------------------------
+// Product detail (M03-10 Step 1 — mirror of backend ProductDetailView,
+// backend/src/products/products.mapper.ts:118-135, OpenAPI ProductDetail).
+// Only the fields the public API returns; `fitments`/`fitmentNotice`
+// are declared for contract completeness but are NEVER rendered
+// (plan §2 GAP-07 / Q-02 — FR-039 gate closed). `specifications` is
+// always [] (GAP-01, PD-07 pending) and is typed `never[]` like the
+// backend.
+// ---------------------------------------------------------------------------
+
+export interface ProductImage {
+  id: string;
+  imageUrl: string;
+  altText: string | null;
+  displayOrder: number;
+}
+
+export type ProductIdentifierType =
+  | "PART_NUMBER"
+  | "OEM_NUMBER"
+  | "MANUFACTURER_PART_NUMBER"
+  | "ALTERNATE_NUMBER";
+
+export interface ProductIdentifier {
+  id: string;
+  productId: string;
+  identifierType: ProductIdentifierType;
+  identifierValue: string;
+  normalizedValue: string;
+  issuingMakeId: string | null;
+  issuingBrandId: string | null;
+  isPrimary: boolean;
+}
+
+export interface ProductFitmentVehicleApplication {
+  id: string;
+  makeId: string;
+  modelId: string;
+  makeName: string | null;
+  makeSlug: string | null;
+  modelName: string | null;
+  modelSlug: string | null;
+  generationId: string | null;
+  generationName: string | null;
+  variantId: string | null;
+  variantName: string | null;
+  year: number | null;
+}
+
+export interface ProductFitment {
+  id: string;
+  productId: string;
+  vehicleApplicationId: string;
+  vehicleApplication: ProductFitmentVehicleApplication;
+  fitmentNote: string | null;
+}
+
+export interface ProductDetailSeo {
+  title: string | null;
+  description: string | null;
+  canonical: string | null;
+}
+
+export interface ProductDetail {
+  id: string;
+  sku: string;
+  name: string;
+  slug: string;
+  brand: SearchBrandSummary;
+  category: SearchCategorySummary;
+  /** Price in VND (integer). */
+  price: number;
+  availabilityStatus: AvailabilityStatus;
+  status: string;
+  description: string | null;
+  images: ProductImage[];
+  specifications: never[];
+  identifiers: ProductIdentifier[];
+  /** Declared for contract completeness — NEVER rendered (Q-02). */
+  fitments: ProductFitment[];
+  /** Declared for contract completeness — NEVER rendered (Q-02). */
+  fitmentNotice: string | null;
+  seo: ProductDetailSeo;
 }
 
 // ---------------------------------------------------------------------------
@@ -441,6 +528,26 @@ export async function listCategories(
 export async function listBrands(init?: RequestInit): Promise<BrandSummary[]> {
   const body = await requestJson<{ data: BrandSummary[] }>(
     "/api/v1/brands",
+    init,
+  );
+  return body.data;
+}
+
+/**
+ * GET /api/v1/products/{productIdOrSlug} (M03-10 Step 1).
+ *
+ * Returns `body.data`. The server tries UUID first, then slug
+ * (backend `getProduct`); only PUBLISHED + not soft-deleted products
+ * answer 200, everything else is 404 `PRODUCT_NOT_FOUND`. No
+ * client-side trim of the param: the server helper blocks
+ * whitespace/`:` params before calling (plan §6.2, GAP-02).
+ */
+export async function getProduct(
+  productIdOrSlug: string,
+  init?: RequestInit,
+): Promise<ProductDetail> {
+  const body = await requestJson<{ data: ProductDetail }>(
+    `/api/v1/products/${encodeURIComponent(productIdOrSlug)}`,
     init,
   );
   return body.data;

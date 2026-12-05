@@ -45,6 +45,12 @@ export interface SearchResultsProps {
   onPageChange: (nextPage: number) => void;
   onClearFilters: () => void;
   onGoToFirstPage: () => void;
+  /**
+   * Current /search URL (canonical, from the controller's
+   * normalized params — M03-10 Step 3). Passed to ResultCard so the
+   * detail page can link back to exactly this search.
+   */
+  backUrl: string;
 }
 
 export default function SearchResults(props: SearchResultsProps) {
@@ -60,7 +66,7 @@ export default function SearchResults(props: SearchResultsProps) {
         <ul className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {result.data.map((product) => (
             <li key={product.id}>
-              <ResultCard product={product} />
+              <ResultCard product={product} backUrl={props.backUrl} />
             </li>
           ))}
         </ul>

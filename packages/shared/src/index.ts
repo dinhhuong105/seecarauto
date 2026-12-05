@@ -12,6 +12,7 @@ export const FANPAGE_URL =
 export const PUBLIC_ROUTES = {
   home: "/",
   parts: "/parts",
+  product: "/products",
   search: "/search",
   brands: "/brands",
   vehicles: "/vehicles",

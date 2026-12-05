@@ -8,6 +8,23 @@
  */
 import { describe, expect, it, vi } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
+
+vi.mock("next/link", () => ({
+  default: ({
+    href,
+    children,
+    ...rest
+  }: {
+    href: string;
+    children: React.ReactNode;
+  }) => (
+    // eslint-disable-next-line jsx-a11y/anchor-has-content
+    <a href={href} {...rest}>
+      {children}
+    </a>
+  ),
+}));
+
 import SearchResults, { type SearchResultsProps } from "./SearchResults";
 import type { ProductSummary, SearchResult } from "../../lib/search-api";
 
@@ -71,6 +88,7 @@ function baseProps(
     onClearFilters: vi.fn(),
     onGoToFirstPage: vi.fn(),
     onRetry: vi.fn(),
+    backUrl: "/search?q=ab&page=1&limit=20",
     ...overrides,
   };
 }
@@ -82,6 +100,18 @@ describe("SearchResults — list view", () => {
     expect(names[0]).toHaveTextContent("Má phanh");
     expect(names[1]).toHaveTextContent("Đĩa phanh");
     expect(screen.queryByText(/Gợi ý:/)).not.toBeInTheDocument();
+  });
+
+  it("list view passes backUrl to every card link (M03-10 Step 3)", () => {
+    render(<SearchResults {...baseProps()} />);
+    const links = screen.getAllByRole("link");
+    expect(links).toHaveLength(4); // 2 products × (image link + name link)
+    for (const link of links) {
+      expect(link).toHaveAttribute(
+        "href",
+        "/products/ma-phanh?from=%2Fsearch%3Fq%3Dab%26page%3D1%26limit%3D20",
+      );
+    }
   });
 
   it("pagination appears only when totalPages > 1", () => {

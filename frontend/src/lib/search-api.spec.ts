@@ -7,6 +7,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   ApiError,
+  getProduct,
   listBrands,
   listCategories,
   parseRetryAfterSeconds,
@@ -14,6 +15,7 @@ import {
   retryWaitSeconds,
   searchProducts,
   suggestProducts,
+  type ProductDetail,
 } from "./search-api";
 
 afterEach(() => {
@@ -372,6 +374,146 @@ describe("ApiError — envelope + Retry-After from header first, body second", (
   it("network failure -> status 0 NETWORK_ERROR", async () => {
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("boom")));
     await expect(searchProducts({ q: "phanh" })).rejects.toMatchObject({
+      status: 0,
+      code: "NETWORK_ERROR",
+    });
+  });
+});
+
+describe("getProduct — public product detail (M03-10 Step 1, plan §9.1)", () => {
+  const PRODUCT_DETAIL: ProductDetail = {
+    id: "d31f7b56-0000-4000-8000-000000000001",
+    sku: "M0309S3SKU01",
+    name: "Má phanh M0309S3-SKU",
+    slug: "ma-phanh-m0309s3-sku",
+    brand: {
+      id: "22222222-2222-4222-8222-222222222222",
+      name: "Brand A",
+      slug: "brand-a",
+      logoUrl: null,
+      description: null,
+      isVisible: true,
+    },
+    category: {
+      id: "33333333-3333-4333-8333-333333333333",
+      name: "Phanh",
+      slug: "phanh",
+    },
+    price: 550000,
+    availabilityStatus: "IN_STOCK",
+    status: "PUBLISHED",
+    description: "Má phanh chính hãng.",
+    images: [
+      {
+        id: "img-1",
+        imageUrl: "https://cdn.example/img-1.jpg",
+        altText: "Má phanh, mặt trước",
+        displayOrder: 1,
+      },
+    ],
+    specifications: [],
+    identifiers: [
+      {
+        id: "idf-1",
+        productId: "d31f7b56-0000-4000-8000-000000000001",
+        identifierType: "OEM_NUMBER",
+        identifierValue: "M0309S3-OEM-77",
+        normalizedValue: "M0309S3OEM77",
+        issuingMakeId: null,
+        issuingBrandId: null,
+        isPrimary: true,
+      },
+    ],
+    fitments: [],
+    fitmentNotice: "NO_FITMENT_INFO",
+    seo: {
+      title: "Má phanh M0309S3-SKU",
+      description: "Má phanh chính hãng.",
+      canonical: null,
+    },
+  };
+
+  it("200 returns body.data with all fields mapped", async () => {
+    mockFetch(fakeResponse(200, { data: PRODUCT_DETAIL }));
+    await expect(getProduct("ma-phanh-m0309s3-sku")).resolves.toEqual(
+      PRODUCT_DETAIL,
+    );
+  });
+
+  it("calls /api/v1/products/<slug> exactly once", async () => {
+    const fetchMock = mockFetch(fakeResponse(200, { data: PRODUCT_DETAIL }));
+    await getProduct("ma-phanh-m0309s3-sku");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0][0]).toBe(
+      "http://localhost:3002/api/v1/products/ma-phanh-m0309s3-sku",
+    );
+  });
+
+  it("encodes the param with encodeURIComponent", async () => {
+    const fetchMock = mockFetch(fakeResponse(200, { data: PRODUCT_DETAIL }));
+    await getProduct("má phanh/test");
+    const url = fetchMock.mock.calls[0][0] as string;
+    expect(url).toBe(
+      "http://localhost:3002/api/v1/products/m%C3%A1%20phanh%2Ftest",
+    );
+  });
+
+  it("404 → ApiError 404 PRODUCT_NOT_FOUND", async () => {
+    mockFetch(
+      fakeResponse(404, {
+        statusCode: 404,
+        message: "Không tìm thấy sản phẩm.",
+        error: "PRODUCT_NOT_FOUND",
+      }),
+    );
+    await expect(getProduct("no-such-product")).rejects.toMatchObject({
+      status: 404,
+      code: "PRODUCT_NOT_FOUND",
+      message: "Không tìm thấy sản phẩm.",
+    });
+  });
+
+  it("429 → retryAfter from the header (1..60)", async () => {
+    mockFetch(
+      fakeResponse(
+        429,
+        {
+          statusCode: 429,
+          message: "Bạn thao tác quá nhanh, vui lòng thử lại sau.",
+          error: "RATE_LIMITED",
+          retryAfter: 60,
+        },
+        { "Retry-After": "30" },
+      ),
+    );
+    await expect(getProduct("ma-phanh-m0309s3-sku")).rejects.toMatchObject({
+      status: 429,
+      code: "RATE_LIMITED",
+      retryAfter: 30,
+    });
+  });
+
+  it("503 → retryAfter >= 1 from the header", async () => {
+    mockFetch(
+      fakeResponse(
+        503,
+        {
+          statusCode: 503,
+          message: "Service Unavailable",
+          error: "Service Unavailable",
+        },
+        { "Retry-After": "5" },
+      ),
+    );
+    await expect(getProduct("ma-phanh-m0309s3-sku")).rejects.toMatchObject({
+      status: 503,
+      retryAfter: 5,
+    });
+  });
+
+  it("network failure → status 0 NETWORK_ERROR", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("boom")));
+    await expect(getProduct("ma-phanh-m0309s3-sku")).rejects.toMatchObject({
       status: 0,
       code: "NETWORK_ERROR",
     });
