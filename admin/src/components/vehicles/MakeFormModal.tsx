@@ -32,23 +32,43 @@ import {
  * returns 404. Edit mode sends only the changed fields (PATCH
  * diff-only). Clearing logoUrl in edit mode sends null (the server
  * clears the logo, §5.6) — only when the user actively clears it.
+ *
+ * Draft preservation (Rev 05): the modal itself keeps no draft across
+ * closes — it unmounts when `open` is false (Modal returns null), so
+ * its local field state is destroyed. On a 401/403 submit the modal
+ * hands its current field values to the page via `onAuthError`
+ * (status + draft); the page keeps the draft and passes it back as
+ * `draftValues` when the matching form reopens (one-shot handoff).
+ * The modal never trims or normalizes the draft on restore beyond the
+ * existing submit-time validation rules.
  */
+
+/** The four form field values, exactly as submitted (Rev 05 draft). */
+export interface MakeFormDraft {
+  name: string;
+  slug: string;
+  logoUrl: string;
+  isVisible: boolean;
+}
 
 export interface MakeFormModalProps {
   open: boolean;
   mode: "create" | "edit";
   initial: AdminMakeSummary | null;
+  /** Draft restored on reopen after a 401/403 write (Rev 05); null when none. */
+  draftValues?: MakeFormDraft | null;
   submitting: boolean;
   onClose: () => void;
   onSubmit: (values: CreateMakeInput | UpdateMakeInput) => Promise<void>;
-  /** Called on 401/403 from submit; the page closes the modal. */
-  onAuthError?: (status: 401 | 403) => void;
+  /** Called on 401/403 from submit, with the current field values as the draft; the page closes the modal and keeps the draft. */
+  onAuthError?: (status: 401 | 403, draft?: MakeFormDraft) => void;
 }
 
 export function MakeFormModal({
   open,
   mode,
   initial,
+  draftValues,
   submitting,
   onClose,
   onSubmit,
@@ -62,15 +82,25 @@ export function MakeFormModal({
   const [formError, setFormError] = useState<string | null>(null);
 
   // Reset the form every time the modal opens (or the edited make changes).
+  // A restored draft (Rev 05) wins over `initial`: it is the exact field
+  // state the user had when the write failed. The draft prop is stable
+  // while the modal is open — the page only clears it when the form
+  // closes — so the reset cannot overwrite a just-restored draft.
   useEffect(() => {
     if (!open) return;
-    setName(initial?.name ?? "");
-    setSlug(initial?.slug ?? "");
-    setLogoUrl(initial?.logoUrl ?? "");
-    setIsVisible(initial ? String(initial.isVisible) : "true");
+    const source = draftValues ?? {
+      name: initial?.name ?? "",
+      slug: initial?.slug ?? "",
+      logoUrl: initial?.logoUrl ?? "",
+      isVisible: initial?.isVisible ?? true,
+    };
+    setName(source.name);
+    setSlug(source.slug);
+    setLogoUrl(source.logoUrl);
+    setIsVisible(String(source.isVisible));
     setErrors({});
     setFormError(null);
-  }, [open, initial]);
+  }, [open, initial, draftValues]);
 
   function errorFor(field: string): string | undefined {
     return errors[field];
@@ -121,6 +151,15 @@ export function MakeFormModal({
       logoUrl: logoValue === "" ? undefined : logoValue,
       isVisible: isVisible === "true",
     };
+    // Rev 05: the exact values being submitted, kept as the draft if
+    // the write fails with 401/403 (already trimmed by the submit
+    // rules above — no further normalization here).
+    const draft: MakeFormDraft = {
+      name: values.name,
+      slug: values.slug ?? "",
+      logoUrl: values.logoUrl ?? "",
+      isVisible: isVisible === "true",
+    };
     // Edit mode sends only the changed fields. Nothing changed → close
     // without calling the API.
     if (mode === "edit" && initial) {
@@ -144,7 +183,7 @@ export function MakeFormModal({
         await onSubmit(changed);
         onClose();
       } catch (error) {
-        mapSubmitError(error);
+        mapSubmitError(error, draft);
       }
       return;
     }
@@ -152,16 +191,18 @@ export function MakeFormModal({
       await onSubmit(values);
       onClose();
     } catch (error) {
-      mapSubmitError(error);
+      mapSubmitError(error, draft);
     }
   }
 
-  function mapSubmitError(error: unknown) {
+  function mapSubmitError(error: unknown, draft: MakeFormDraft) {
     if (error instanceof ApiError) {
       if (error.status === 401 || error.status === 403) {
-        // Rev 04 §5.3: close the modal, switch the page to the
-        // login/forbidden state; no auto-retry, no success toast.
-        onAuthError?.(error.status);
+        // Rev 04 §5.3 + Rev 05: close the modal, switch the page to the
+        // login/forbidden state; no auto-retry, no success toast. The
+        // current field values go up with the error so the page can
+        // restore them when the form reopens.
+        onAuthError?.(error.status, draft);
         return;
       }
       if (error.status === 409 && error.code === "SLUG_DUPLICATE") {

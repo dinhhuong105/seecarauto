@@ -182,17 +182,15 @@ describe("MakeFormModal", () => {
 
   it("maps 400 details to their fields", async () => {
     const { onSubmit } = renderModal({
-      onSubmit: vi
-        .fn()
-        .mockRejectedValue(
-          new ApiError(400, "VALIDATION_ERROR", "Dữ liệu không hợp lệ.", [
-            {
-              field: "name",
-              code: "IS_NOT_EMPTY",
-              message: "Tên là bắt buộc.",
-            },
-          ]),
-        ),
+      onSubmit: vi.fn().mockRejectedValue(
+        new ApiError(400, "VALIDATION_ERROR", "Dữ liệu không hợp lệ.", [
+          {
+            field: "name",
+            code: "IS_NOT_EMPTY",
+            message: "Tên là bắt buộc.",
+          },
+        ]),
+      ),
     });
     const user = userEvent.setup();
     await user.type(screen.getByLabelText("Tên hãng xe"), "Toyota");
@@ -228,7 +226,14 @@ describe("MakeFormModal", () => {
     const user = userEvent.setup();
     await user.type(screen.getByLabelText("Tên hãng xe"), "Toyota");
     await user.click(screen.getByRole("button", { name: "Tạo hãng xe" }));
-    await waitFor(() => expect(onAuthError).toHaveBeenCalledWith(401));
+    await waitFor(() =>
+      expect(onAuthError).toHaveBeenCalledWith(401, {
+        name: "Toyota",
+        slug: "",
+        logoUrl: "",
+        isVisible: true,
+      }),
+    );
     expect(onSubmit).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
@@ -245,7 +250,14 @@ describe("MakeFormModal", () => {
     await user.clear(screen.getByLabelText("Tên hãng xe"));
     await user.type(screen.getByLabelText("Tên hãng xe"), "Toyota mới");
     await user.click(screen.getByRole("button", { name: "Lưu thay đổi" }));
-    await waitFor(() => expect(onAuthError).toHaveBeenCalledWith(403));
+    await waitFor(() =>
+      expect(onAuthError).toHaveBeenCalledWith(403, {
+        name: "Toyota mới",
+        slug: "toyota",
+        logoUrl: "https://cdn.example.com/toyota.png",
+        isVisible: true,
+      }),
+    );
     expect(onSubmit).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });

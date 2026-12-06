@@ -16,7 +16,10 @@ import {
   type UpdateMakeInput,
 } from "../../../lib/vehicles-api";
 import { MakeTable } from "../../../components/vehicles/MakeTable";
-import { MakeFormModal } from "../../../components/vehicles/MakeFormModal";
+import {
+  MakeFormModal,
+  type MakeFormDraft,
+} from "../../../components/vehicles/MakeFormModal";
 import { DeleteMakeDialog } from "../../../components/vehicles/DeleteMakeDialog";
 
 const PAGE_LIMIT = 20;
@@ -27,6 +30,30 @@ interface DraftFilters {
 }
 
 const EMPTY_DRAFT: DraftFilters = { q: "", isVisible: "" };
+
+/**
+ * A form draft saved when a write fails with 401/403 (Rev 05): the exact
+ * field values the user had submitted, kept in page state (the modal
+ * unmounts on close, so it cannot keep them itself) until the matching
+ * form reopens (one-shot handoff) or a later success clears it.
+ */
+interface PendingFormDraft {
+  mode: "create" | "edit";
+  /** Slug of the make being edited; null for a create draft. */
+  makeSlug: string | null;
+  values: MakeFormDraft;
+}
+
+/** True when the pending draft belongs to the given open form. */
+function pendingDraftMatchesForm(
+  pending: PendingFormDraft,
+  mode: "create" | "edit",
+  make: AdminMakeSummary | null,
+): boolean {
+  if (pending.mode !== mode) return false;
+  if (mode === "create") return true;
+  return pending.makeSlug !== null && pending.makeSlug === make?.slug;
+}
 
 /**
  * Admin makes page (M04-01 Step 2 — wireframe §3, M4-10).
@@ -82,6 +109,8 @@ export default function MakesPage() {
   });
   const [formMode, setFormMode] = useState<"create" | "edit" | null>(null);
   const [formMake, setFormMake] = useState<AdminMakeSummary | null>(null);
+  const [pendingFormDraft, setPendingFormDraft] =
+    useState<PendingFormDraft | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<AdminMakeSummary | null>(
     null,
@@ -186,15 +215,36 @@ export default function MakesPage() {
   }
 
   function closeForm() {
+    // Rev 05 one-shot handoff: closing the form that holds the pending
+    // draft discards it; a pending draft for a different form is left
+    // untouched for its own reopen.
+    if (
+      formMode !== null &&
+      pendingFormDraft !== null &&
+      pendingDraftMatchesForm(pendingFormDraft, formMode, formMake)
+    ) {
+      setPendingFormDraft(null);
+    }
     setFormMode(null);
     setFormMake(null);
   }
 
-  // 401/403 on a write: close the modal/dialog and switch the page to
-  // the login/forbidden state (§5.3, Rev 04). No auto-retry of the
-  // write, no success toast; the draft stays in the modal's local state
-  // (it is not cleared before the server confirms success).
-  function handleAuthError(status: 401 | 403) {
+  // 401/403 on a write: keep the submitted draft in page state (Rev 05),
+  // close the modal/dialog and switch the page to the login/forbidden
+  // state (§5.3, Rev 04). No auto-retry of the write, no success toast.
+  // The draft does NOT live in the modal's local state: the modal
+  // unmounts when closed (Modal returns null when `open` is false), so
+  // a modal-local draft would be lost. It lives in `pendingFormDraft`
+  // until the matching form reopens (one-shot handoff) or a later
+  // success clears it.
+  function handleAuthError(status: 401 | 403, draft?: MakeFormDraft) {
+    if (draft !== undefined && formMode !== null) {
+      setPendingFormDraft({
+        mode: formMode,
+        makeSlug: formMode === "edit" ? (formMake?.slug ?? null) : null,
+        values: draft,
+      });
+    }
     setFormMode(null);
     setFormMake(null);
     setDeleteTarget(null);
@@ -225,6 +275,17 @@ export default function MakesPage() {
           kind: "success",
           title: `Đã lưu hãng xe “${updated.name}”.`,
         });
+      }
+      // Rev 05 FIX-04: a confirmed success clears the corresponding
+      // pending draft (reopening Create is empty; reopening Edit shows
+      // the saved data). closeForm below clears it too on the matching
+      // form; this makes the success path explicit.
+      if (
+        formMode !== null &&
+        pendingFormDraft !== null &&
+        pendingDraftMatchesForm(pendingFormDraft, formMode, formMake)
+      ) {
+        setPendingFormDraft(null);
       }
       closeForm();
       await loadList(page, limit, applied);
@@ -262,6 +323,16 @@ export default function MakesPage() {
         ? "Không có kết quả phù hợp với bộ lọc hiện tại."
         : "Chưa có hãng xe nào."
       : "Trang hiện tại không còn dữ liệu.";
+
+  // The pending draft for the currently open form, if it matches
+  // (Rev 05); null otherwise — a draft for a different form is never
+  // restored here, and never consumed by opening the wrong form.
+  const draftValuesForForm: MakeFormDraft | null =
+    formMode !== null &&
+    pendingFormDraft !== null &&
+    pendingDraftMatchesForm(pendingFormDraft, formMode, formMake)
+      ? pendingFormDraft.values
+      : null;
 
   if (!token || denied === "login") {
     return (
@@ -370,6 +441,7 @@ export default function MakesPage() {
         open={formMode !== null}
         mode={formMode ?? "create"}
         initial={formMake}
+        draftValues={draftValuesForForm}
         submitting={submitting}
         onClose={closeForm}
         onSubmit={handleFormSubmit}
