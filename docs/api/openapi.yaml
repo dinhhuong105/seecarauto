@@ -2723,7 +2723,7 @@ paths:
           in: path
           required: true
           schema: { type: string }
-          description: Slug (public GET) hoặc UUID (admin PATCH/DELETE) — server phân biệt theo định dạng UUID
+          description: Slug của hãng xe — dùng cho cả GET public và PATCH/DELETE admin (slug-only)
       requestBody:
         required: true
         content:
@@ -2799,7 +2799,7 @@ paths:
           in: path
           required: true
           schema: { type: string }
-          description: Slug (public GET) hoặc UUID (admin PATCH/DELETE) — server phân biệt theo định dạng UUID
+          description: Slug của hãng xe — dùng cho cả GET public và PATCH/DELETE admin (slug-only)
       responses:
         '204':
           description: Đã xóa hãng xe

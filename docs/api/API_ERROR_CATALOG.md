@@ -119,6 +119,8 @@ Hai mã `LAST_SUPER_ADMIN` / `LAST_SUPER_ADMIN_ROLE` có hiệu lực từ M06-0
 | `INTERNAL_ERROR` | Lỗi server không lường trước — message chung, không lộ chi tiết; ghi log đầy đủ server-side kèm `X-Request-Id` | `{ "statusCode": 500, "message": "Hệ thống đang gặp sự cố, vui lòng thử lại sau.", "error": "INTERNAL_ERROR" }` |
 | `SERVICE_UNAVAILABLE` | Dependency (DB/Redis/Meilisearch/S3) lỗi tạm thời — kèm `Retry-After` khi biết thời gian khôi phục | `{ "statusCode": 503, "message": "Dịch vụ tạm thời không khả dụng, vui lòng thử lại sau.", "error": "SERVICE_UNAVAILABLE", "retryAfter": 30 }` |
 
+> **Lưu ý (M04-01, ruling Q-HK-01 (c)):** `"retryAfter": 30` trong ví dụ `SERVICE_UNAVAILABLE` ở trên là giá trị minh họa, không phải giá trị mặc định áp dụng cho mọi resource. Giá trị mặc định thực tế theo từng resource — ví dụ `vehicles/makes` là 5 (xem API_SPEC §11.5).
+
 ## 12. Quy tắc dùng mã lỗi
 
 1. Một tình huống chỉ có một error code duy nhất — không dùng `VALIDATION_ERROR` chung cho mọi lỗi 400 khi đã có code riêng (`SKU_DUPLICATE`, `EMPTY_CART`...).
