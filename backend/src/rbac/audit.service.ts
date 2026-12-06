@@ -55,12 +55,16 @@ export const RBAC_AUDIT_ACTIONS = [
   "brand.created",
   "brand.updated",
   "brand.deleted",
+  // M04-01 Step 1c (Q-05 = A): vehicle-make actions, entityType MAKE.
+  "make.created",
+  "make.updated",
+  "make.deleted",
 ] as const;
 
 export type RbacAuditAction = (typeof RBAC_AUDIT_ACTIONS)[number];
 
 export type RbacAuditEntityType =
-  "ROLE" | "USER" | "PRODUCT" | "CATEGORY" | "BRAND";
+  "ROLE" | "USER" | "PRODUCT" | "CATEGORY" | "BRAND" | "MAKE";
 
 export interface RbacAuditInput {
   actorId: string;
@@ -151,7 +155,9 @@ export async function recordRbacAudit(
         ? "CATEGORY"
         : input.action.startsWith("brand.")
           ? "BRAND"
-          : "USER";
+          : input.action.startsWith("make.")
+            ? "MAKE"
+            : "USER";
   if (input.entityType !== expectedEntityType) {
     throw RbacException.validationError([
       {

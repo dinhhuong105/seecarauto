@@ -18,6 +18,7 @@ import { SearchModule } from "./search/search.module";
 import { UsersModule } from "./users/users.module";
 import { validateMeilisearchEnv } from "./search/meilisearch.config";
 import { validateSwaggerEnv } from "./swagger";
+import { VehiclesModule } from "./vehicles/vehicles.module";
 
 @Module({
   imports: [
@@ -55,6 +56,10 @@ import { validateSwaggerEnv } from "./swagger";
     // mutations + 1 admin list + 3 public each).
     CategoriesModule,
     BrandsModule,
+    // M04-01: Vehicles endpoints — makes first (6 operations: 3 admin
+    // mutations + 1 admin list + 2 public). Models/generations/
+    // variants/applications join this module in M04-02/M04-04.
+    VehiclesModule,
   ],
   controllers: [AppController],
   providers: [AppService],

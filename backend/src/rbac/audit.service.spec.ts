@@ -47,7 +47,7 @@ describe("recordRbacAudit", () => {
     });
   });
 
-  it("accepts all 18 catalog actions with the matching entityType (7 RBAC + 3 product + 2 identifier + 6 category/brand, M03-02 GAP-08 + M03-03 GAP-11)", async () => {
+  it("accepts all 21 catalog actions with the matching entityType (7 RBAC + 3 product + 2 identifier + 6 category/brand + 3 make, M03-02 GAP-08 + M03-03 GAP-11 + M04-01 Q-05)", async () => {
     const tx = makeTx();
     for (const action of RBAC_AUDIT_ACTIONS) {
       const entityType = action.startsWith("role.")
@@ -58,10 +58,12 @@ describe("recordRbacAudit", () => {
             ? "CATEGORY"
             : action.startsWith("brand.")
               ? "BRAND"
-              : "USER";
+              : action.startsWith("make.")
+                ? "MAKE"
+                : "USER";
       await recordRbacAudit(tx, baseInput({ action, entityType }));
     }
-    expect(tx.auditLog.create).toHaveBeenCalledTimes(18);
+    expect(tx.auditLog.create).toHaveBeenCalledTimes(21);
   });
 
   it("rejects a category.* action with entityType PRODUCT", async () => {
@@ -70,6 +72,23 @@ describe("recordRbacAudit", () => {
       tx,
       baseInput({
         action: "category.created",
+        entityType: "PRODUCT",
+      }),
+    ).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(RbacException);
+    expect(error as RbacException).toMatchObject({
+      status: 400,
+      response: { error: "VALIDATION_ERROR" },
+    });
+    expect(tx.auditLog.create).not.toHaveBeenCalled();
+  });
+
+  it("rejects a make.* action with entityType PRODUCT (M04-01 Q-05)", async () => {
+    const tx = makeTx();
+    const error = await recordRbacAudit(
+      tx,
+      baseInput({
+        action: "make.created",
         entityType: "PRODUCT",
       }),
     ).catch((e: unknown) => e);

@@ -5,7 +5,7 @@
 // M03-03 Step 2: FIX-M03-03-02 OpenAPI→handler parity).
 //
 // Unit spec, no HTTP/DB/Redis. It enumerates every route handler of the
-// fourteen production controllers, mirrors exactly how PermissionsGuard reads
+// sixteen production controllers, mirrors exactly how PermissionsGuard reads
 // metadata (Reflector.getAllAndOverride on [handler, class], guards merged
 // class + handler), and classifies each handler into exactly one approved
 // group against docs/api/openapi.yaml (parsed at runtime, never hard-coded):
@@ -27,7 +27,7 @@
 // A glob completeness check + a @Controller discovery scan (FIX-05,
 // refined by FIX-06 (file, name) identity and FIX-07 AST discovery,
 // bound to the scan set by FIX-08) +
-// a 44-handler tripwire catch controllers or handlers added without
+// a 50-handler tripwire catch controllers or handlers added without
 // updating this scan on purpose. FIX-M03-03-02 adds the REVERSE
 // direction: every M03-03 OpenAPI operation must have a scanned
 // handler — a documented-but-unbuilt endpoint used to pass silently
@@ -70,6 +70,10 @@ import { RBAC_REQUIRED_PERMISSION_KEY } from "./require-permission.decorator";
 import { RolesController } from "../roles/roles.controller";
 import { SearchController } from "../search/search.controller";
 import { UsersController } from "../users/users.controller";
+import {
+  AdminMakesController,
+  MakesController,
+} from "../vehicles/makes.controller";
 
 // The catalog is read from the seed file as TEXT, not imported:
 // importing backend/prisma/seed-permissions.ts from a spec under src/
@@ -207,6 +211,18 @@ const SCANNED_CONTROLLERS: readonly ScannedController[] = [
     file: "users/users.controller.ts",
     name: "UsersController",
   },
+  {
+    // M04-01 Step 1c: two controllers in ONE file, same as brands —
+    // the glob test counts distinct files (11), not entries (16).
+    controller: AdminMakesController,
+    file: "vehicles/makes.controller.ts",
+    name: "AdminMakesController",
+  },
+  {
+    controller: MakesController,
+    file: "vehicles/makes.controller.ts",
+    name: "MakesController",
+  },
 ];
 
 // Identities compared with AST discovery — derived from the single
@@ -323,6 +339,13 @@ const APPROVED_PUBLIC_ALLOWLIST = new Set([
   "POST /auth/admin/refresh",
 ]);
 const EXPECTED_PUBLIC_ALLOWLIST_SIZE = 35;
+// M04-01 Step 1c: the size STAYS 35 — the two public makes routes
+// ("GET /vehicles/makes", "GET /vehicles/makes/{slug}") were already
+// in the allowlist above (pre-listed with the other /vehicles routes
+// when the OpenAPI contract was written); a Set cannot count them
+// twice. Do NOT "fix" this to 37: the assertion below compares the
+// Set size, and the two new public handlers are classified against
+// the pre-existing entries (a-public 13 -> 15).
 
 // Expected handler count (brief §2.2, counted from code):
 // App 2 + Auth 4 + Roles 6 + Catalog 1 + Users 4 + Products 7 +
@@ -330,8 +353,9 @@ const EXPECTED_PUBLIC_ALLOWLIST_SIZE = 35;
 // + Identifiers 3 (M03-03 Step 2: POST/DELETE identifiers on
 // ProductsController + GET lookup on IdentifiersController)
 // + Search 2 (M03-08 Step 2: GET /search + GET /search/suggest on
-// SearchController).
-const EXPECTED_HANDLER_COUNT = 44;
+// SearchController) + Vehicles 6 (M04-01 Step 1c: 3 admin mutations +
+// 1 admin list + 2 public on MakesController/AdminMakesController).
+const EXPECTED_HANDLER_COUNT = 50;
 const EXPECTED_CATALOG_SIZE = 39;
 
 const METHOD_NAMES: Record<number, HttpMethod | undefined> = {
@@ -773,7 +797,7 @@ describe("guard coverage (M06-05, AC-05)", () => {
     scanController(entry.controller as unknown as ControllerClass),
   );
 
-  it("finds exactly the 10 production controller files (glob completeness)", () => {
+  it("finds exactly the 11 production controller files (glob completeness)", () => {
     const srcDir = path.resolve(__dirname, "..");
     const files = findControllerFiles(srcDir);
     // Step 3: 6 files but 7 entries — AdminProductsController and
@@ -785,7 +809,9 @@ describe("guard coverage (M06-05, AC-05)", () => {
     // (brands/brands.controller.ts, categories/categories.controller.ts)
     // and 4 more entries — 9 files, 12 entries. M03-08 Step 2 adds
     // 1 more file (search/search.controller.ts) and 1 more entry —
-    // 10 files, 14 entries. The assertions below
+    // 10 files, 14 entries. M04-01 Step 1c adds 1 more file
+    // (vehicles/makes.controller.ts) and 2 more entries —
+    // 11 files, 16 entries. The assertions below
     // derive both numbers from SCANNED_CONTROLLERS, so they stay
     // correct as controllers are added.
     expect(files).toHaveLength(
@@ -799,7 +825,7 @@ describe("guard coverage (M06-05, AC-05)", () => {
     }
   });
 
-  it("scans exactly 44 handlers (App 2 + Auth 4 + Roles 6 + Catalog 1 + Users 4 + Products 7 + AuditLogs 1 + Categories 7 + Brands 7 + Identifiers 3 + Search 2)", () => {
+  it("scans exactly 50 handlers (App 2 + Auth 4 + Roles 6 + Catalog 1 + Users 4 + Products 7 + AuditLogs 1 + Categories 7 + Brands 7 + Identifiers 3 + Search 2 + Vehicles 6)", () => {
     expect(handlers).toHaveLength(EXPECTED_HANDLER_COUNT);
   });
 
@@ -811,8 +837,8 @@ describe("guard coverage (M06-05, AC-05)", () => {
     const violations = results.filter((entry) => !entry.result.ok);
     expect(violations).toEqual([]);
     const groups = results.map((entry) => entry.result.group);
-    expect(groups.filter((group) => group === "b-permission")).toHaveLength(27);
-    expect(groups.filter((group) => group === "a-public")).toHaveLength(13);
+    expect(groups.filter((group) => group === "b-permission")).toHaveLength(31);
+    expect(groups.filter((group) => group === "a-public")).toHaveLength(15);
     expect(groups.filter((group) => group === "c-jwt-only")).toHaveLength(2);
     expect(groups.filter((group) => group === "system")).toHaveLength(2);
   });
@@ -899,7 +925,7 @@ describe("guard coverage (M06-05, AC-05)", () => {
     expect(missing).toEqual([]);
   });
 
-  it("discovers exactly the 13 production @Controller classes (FIX-05/FIX-06/FIX-07/FIX-08)", () => {
+  it("discovers exactly the 16 production @Controller classes (FIX-05/FIX-06/FIX-07/FIX-08)", () => {
     const srcDir = path.resolve(__dirname, "..");
     // FIX-08: the identities compared here are derived from the SAME
     // single SCANNED_CONTROLLERS structure that feeds scanController(),

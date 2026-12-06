@@ -4,8 +4,8 @@ import { IsEnum, IsInt, IsOptional, IsString } from "class-validator";
 // GET /api/v1/audit-logs query (M06-07 Step 2 — API_SPEC §11.6, OpenAPI
 // listAuditLogs, Step 1 ACCEPTED).
 //
-// - entityType: exactly the 10 values of the OpenAPI enum (Step 1,
-//   G-01 A / FIX-S1-01). "USER" and "users" are DISTINCT values —
+// - entityType: exactly the 11 values of the OpenAPI enum (Step 1,
+//   G-01 A / FIX-S1-01; M04-01 Step 1c adds "MAKE" — B-02). "USER" and "users" are DISTINCT values —
 //   `users` returns the 4 D-09 auth events, `USER` returns the 3
 //   user.* RBAC actions; the service passes the value through verbatim,
 //   never merges them (G-01/G-03 verdict).
@@ -29,6 +29,9 @@ export const AUDIT_LOG_ENTITY_TYPES = [
   "PRODUCT",
   "CATEGORY",
   "BRAND",
+  // M04-01 Step 1c (B-02): read path for the make.* actions — without
+  // this value GET /audit-logs?entityType=MAKE answers 400.
+  "MAKE",
   "VEHICLE",
   "ARTICLE",
   "USER",
