@@ -98,6 +98,63 @@ describe("MakesPage", () => {
     });
   }
 
+  // A write (POST/PATCH/DELETE) that fails with 401/403; the list keeps
+  // answering normally so the page loads first.
+  function mockWriteError(
+    match: (url: string, init?: RequestInit) => boolean,
+    status: 401 | 403,
+  ) {
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (match(url, init)) {
+        return jsonResponse(
+          {
+            statusCode: status,
+            message:
+              status === 401
+                ? "Phiên đăng nhập đã hết hạn."
+                : "Bạn không có quyền thực hiện thao tác này.",
+            error: status === 401 ? "UNAUTHENTICATED" : "FORBIDDEN",
+          },
+          status,
+        );
+      }
+      if (url.includes("/api/v1/admin/vehicles/makes")) {
+        return listResponse();
+      }
+      return jsonResponse({}, 404);
+    });
+  }
+
+  // Shared §5.3 assertions after a write fails with 401/403: the denied
+  // state is shown, the modal/dialog is gone (not merely hidden), no
+  // success toast appears, the write was attempted exactly once (no
+  // auto-retry), and the list was never reloaded. The draft is NOT
+  // preserved — the modal/dialog closes per §5.3, so the draft goes
+  // with it; what is asserted instead is that the failed write produced
+  // no success outcome (no toast, no list reload).
+  async function expectWriteAuthFailure(
+    writeUrlPart: string,
+    method: string,
+    deniedText: string,
+    successToast: string,
+  ) {
+    expect(await screen.findByText(deniedText)).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.queryByText(successToast)).not.toBeInTheDocument();
+    expect(
+      fetchMock.mock.calls.filter(
+        ([url, init]) =>
+          (url as string).includes(writeUrlPart) &&
+          (init as RequestInit | undefined)?.method === method,
+      ),
+    ).toHaveLength(1);
+    expect(
+      fetchMock.mock.calls.filter(([url]) =>
+        (url as string).includes("/api/v1/admin/vehicles/makes"),
+      ),
+    ).toHaveLength(1);
+  }
+
   it("without a token shows the login card and never calls the API", async () => {
     renderPage(ALL_PERMS, null);
     expect(
@@ -467,22 +524,11 @@ describe("MakesPage", () => {
   });
 
   it("submit 401 closes the form modal and shows the login card", async () => {
-    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
-      if (url.endsWith("/api/v1/vehicles/makes") && init?.method === "POST") {
-        return jsonResponse(
-          {
-            statusCode: 401,
-            message: "Phiên đăng nhập đã hết hạn.",
-            error: "UNAUTHENTICATED",
-          },
-          401,
-        );
-      }
-      if (url.includes("/api/v1/admin/vehicles/makes")) {
-        return listResponse();
-      }
-      return jsonResponse({}, 404);
-    });
+    mockWriteError(
+      (url, init) =>
+        url.endsWith("/api/v1/vehicles/makes") && init?.method === "POST",
+      401,
+    );
     renderPage();
     await waitFor(() =>
       expect(screen.getAllByTestId("make-row")).toHaveLength(2),
@@ -494,12 +540,142 @@ describe("MakesPage", () => {
     await user.click(
       within(dialog).getByRole("button", { name: "Tạo hãng xe" }),
     );
-    expect(
-      await screen.findByText("Phiên đăng nhập đã hết hạn."),
-    ).toBeInTheDocument();
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    expect(
-      screen.queryByText("Đã tạo hãng xe “Honda”."),
-    ).not.toBeInTheDocument();
+    await expectWriteAuthFailure(
+      "/api/v1/vehicles/makes",
+      "POST",
+      "Phiên đăng nhập đã hết hạn.",
+      "Đã tạo hãng xe “Honda”.",
+    );
+  });
+
+  it("submit 403 on create closes the form modal and shows the forbidden card", async () => {
+    mockWriteError(
+      (url, init) =>
+        url.endsWith("/api/v1/vehicles/makes") && init?.method === "POST",
+      403,
+    );
+    renderPage();
+    await waitFor(() =>
+      expect(screen.getAllByTestId("make-row")).toHaveLength(2),
+    );
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Tạo hãng xe" }));
+    const dialog = screen.getByRole("dialog");
+    await user.type(within(dialog).getByLabelText("Tên hãng xe"), "Honda");
+    await user.click(
+      within(dialog).getByRole("button", { name: "Tạo hãng xe" }),
+    );
+    await expectWriteAuthFailure(
+      "/api/v1/vehicles/makes",
+      "POST",
+      "Tài khoản của bạn không có quyền xem danh sách hãng xe.",
+      "Đã tạo hãng xe “Honda”.",
+    );
+  });
+
+  it("submit 401 on edit closes the form modal and shows the login card", async () => {
+    mockWriteError(
+      (url, init) =>
+        url.endsWith("/api/v1/vehicles/makes/toyota") &&
+        init?.method === "PATCH",
+      401,
+    );
+    renderPage();
+    await waitFor(() =>
+      expect(screen.getAllByTestId("make-row")).toHaveLength(2),
+    );
+    const user = userEvent.setup();
+    await user.click(screen.getAllByRole("button", { name: "Sửa" })[0]);
+    const dialog = screen.getByRole("dialog");
+    const nameInput = within(dialog).getByLabelText("Tên hãng xe");
+    await user.clear(nameInput);
+    await user.type(nameInput, "Toyota mới");
+    await user.click(
+      within(dialog).getByRole("button", { name: "Lưu thay đổi" }),
+    );
+    await expectWriteAuthFailure(
+      "/api/v1/vehicles/makes/toyota",
+      "PATCH",
+      "Phiên đăng nhập đã hết hạn.",
+      "Đã lưu hãng xe “Toyota mới”.",
+    );
+  });
+
+  it("submit 403 on edit closes the form modal and shows the forbidden card", async () => {
+    mockWriteError(
+      (url, init) =>
+        url.endsWith("/api/v1/vehicles/makes/toyota") &&
+        init?.method === "PATCH",
+      403,
+    );
+    renderPage();
+    await waitFor(() =>
+      expect(screen.getAllByTestId("make-row")).toHaveLength(2),
+    );
+    const user = userEvent.setup();
+    await user.click(screen.getAllByRole("button", { name: "Sửa" })[0]);
+    const dialog = screen.getByRole("dialog");
+    const nameInput = within(dialog).getByLabelText("Tên hãng xe");
+    await user.clear(nameInput);
+    await user.type(nameInput, "Toyota mới");
+    await user.click(
+      within(dialog).getByRole("button", { name: "Lưu thay đổi" }),
+    );
+    await expectWriteAuthFailure(
+      "/api/v1/vehicles/makes/toyota",
+      "PATCH",
+      "Tài khoản của bạn không có quyền xem danh sách hãng xe.",
+      "Đã lưu hãng xe “Toyota mới”.",
+    );
+  });
+
+  it("delete 401 closes the delete dialog and shows the login card", async () => {
+    mockWriteError(
+      (url, init) =>
+        url.endsWith("/api/v1/vehicles/makes/toyota") &&
+        init?.method === "DELETE",
+      401,
+    );
+    renderPage();
+    await waitFor(() =>
+      expect(screen.getAllByTestId("make-row")).toHaveLength(2),
+    );
+    const user = userEvent.setup();
+    await user.click(screen.getAllByRole("button", { name: "Xóa" })[0]);
+    const dialog = screen.getByRole("dialog");
+    await user.click(
+      within(dialog).getByRole("button", { name: "Xóa hãng xe" }),
+    );
+    await expectWriteAuthFailure(
+      "/api/v1/vehicles/makes/toyota",
+      "DELETE",
+      "Phiên đăng nhập đã hết hạn.",
+      "Đã xóa hãng xe “Toyota”.",
+    );
+  });
+
+  it("delete 403 closes the delete dialog and shows the forbidden card", async () => {
+    mockWriteError(
+      (url, init) =>
+        url.endsWith("/api/v1/vehicles/makes/toyota") &&
+        init?.method === "DELETE",
+      403,
+    );
+    renderPage();
+    await waitFor(() =>
+      expect(screen.getAllByTestId("make-row")).toHaveLength(2),
+    );
+    const user = userEvent.setup();
+    await user.click(screen.getAllByRole("button", { name: "Xóa" })[0]);
+    const dialog = screen.getByRole("dialog");
+    await user.click(
+      within(dialog).getByRole("button", { name: "Xóa hãng xe" }),
+    );
+    await expectWriteAuthFailure(
+      "/api/v1/vehicles/makes/toyota",
+      "DELETE",
+      "Tài khoản của bạn không có quyền xem danh sách hãng xe.",
+      "Đã xóa hãng xe “Toyota”.",
+    );
   });
 });
