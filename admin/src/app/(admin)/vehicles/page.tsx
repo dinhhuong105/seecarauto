@@ -1,0 +1,389 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Button, Input, Select, useToast } from "@seecarauto/ui";
+import { ApiError, createApiClient } from "../../../lib/api-client";
+import { useAdminAuth } from "../../../lib/token-provider";
+import {
+  createMake,
+  deleteMake,
+  listAdminMakes,
+  updateMake,
+  type AdminMakeSummary,
+  type CreateMakeInput,
+  type ListAdminMakesParams,
+  type PaginationMeta,
+  type UpdateMakeInput,
+} from "../../../lib/vehicles-api";
+import { MakeTable } from "../../../components/vehicles/MakeTable";
+import { MakeFormModal } from "../../../components/vehicles/MakeFormModal";
+import { DeleteMakeDialog } from "../../../components/vehicles/DeleteMakeDialog";
+
+const PAGE_LIMIT = 20;
+
+interface DraftFilters {
+  q: string;
+  isVisible: "" | "true" | "false";
+}
+
+const EMPTY_DRAFT: DraftFilters = { q: "", isVisible: "" };
+
+/**
+ * Admin makes page (M04-01 Step 2 — wireframe §3, M4-10).
+ * Data comes ONLY from `GET /api/v1/admin/vehicles/makes` — the flat
+ * admin list including hidden makes. Server-side filtered + paginated;
+ * filters apply only on "Áp dụng" (page resets to 1). Create / edit
+ * open in a Modal; delete asks in a ConfirmDialog. Buttons render only
+ * when the account holds the matching permission — never disabled
+ * (ADMIN_NAVIGATION §4).
+ *
+ * Mirrors the `/brands` page states: no token → login card (no API
+ * call, no redirect); no `vehicles.view` → forbidden card (no API
+ * call); API 401 → login card with the fixed message "Phiên đăng nhập
+ * đã hết hạn."; API 403 → forbidden card. Other errors → the table
+ * error state with a "Thử lại" button; 429/503 carry the server's
+ * `Retry-After` (body `retryAfter`, seconds) — the retry button stays
+ * disabled until the countdown reaches 0. Empty results use the three
+ * distinct §5.1 messages (no makes at all / filter matches nothing /
+ * page emptied after a delete). A 401/403 on a write (POST/PATCH/
+ * DELETE) closes the modal/dialog and switches the page to the
+ * login/forbidden state (§5.3, Rev 04) — no auto-retry, no success
+ * toast. The backend `PermissionsGuard` stays the final enforcement
+ * layer.
+ *
+ * Search `q` is name-only (the backend matches `name` contains,
+ * case-insensitive, trimmed — it never searches by slug).
+ *
+ * A stale list response (an older request resolving after a newer one)
+ * never overwrites the newer result (requestId guard, §4 Rev 04).
+ */
+export default function MakesPage() {
+  const { token, hasPermission } = useAdminAuth();
+  const { showToast } = useToast();
+  const [makes, setMakes] = useState<AdminMakeSummary[]>([]);
+  const [meta, setMeta] = useState<PaginationMeta | null>(null);
+  const [status, setStatus] = useState<"loading" | "ready" | "error">(
+    "loading",
+  );
+  const [error, setError] = useState<string | null>(null);
+  const [retryAfterSeconds, setRetryAfterSeconds] = useState<number | null>(
+    null,
+  );
+  const [denied, setDenied] = useState<"login" | "forbidden" | null>(null);
+  const [loginMessage, setLoginMessage] = useState(
+    "Vui lòng đăng nhập để quản lý hãng xe.",
+  );
+  const [page, setPage] = useState(1);
+  const [limit, setLimit] = useState(PAGE_LIMIT);
+  const [draft, setDraft] = useState<DraftFilters>(EMPTY_DRAFT);
+  const [applied, setApplied] = useState<ListAdminMakesParams>({
+    page: 1,
+    limit: PAGE_LIMIT,
+  });
+  const [formMode, setFormMode] = useState<"create" | "edit" | null>(null);
+  const [formMake, setFormMake] = useState<AdminMakeSummary | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<AdminMakeSummary | null>(
+    null,
+  );
+  const [deleting, setDeleting] = useState(false);
+  const loadRequestId = useRef(0);
+
+  const canView = hasPermission("vehicles.view");
+  const canCreate = hasPermission("vehicles.create");
+  const canUpdate = hasPermission("vehicles.update");
+  const canDelete = hasPermission("vehicles.delete");
+
+  const apiClient = useMemo(
+    () => createApiClient({ tokenProvider: { getToken: () => token } }),
+    [token],
+  );
+
+  const loadList = useCallback(
+    async (
+      listPage: number,
+      listLimit: number,
+      filters: ListAdminMakesParams,
+    ) => {
+      const requestId = ++loadRequestId.current;
+      setDenied(null);
+      setStatus("loading");
+      setError(null);
+      setRetryAfterSeconds(null);
+      try {
+        const result = await listAdminMakes(apiClient, {
+          ...filters,
+          page: listPage,
+          limit: listLimit,
+        });
+        // A stale response (an older request resolving after a newer
+        // one) must not overwrite the newer result.
+        if (requestId !== loadRequestId.current) return;
+        setMakes(result.data);
+        setMeta(result.meta);
+        // The last item of a page was deleted: step back one page.
+        if (result.data.length === 0 && result.meta.total > 0 && listPage > 1) {
+          setPage(listPage - 1);
+        }
+        setStatus("ready");
+      } catch (err) {
+        if (requestId !== loadRequestId.current) return;
+        if (err instanceof ApiError && err.status === 401) {
+          setLoginMessage("Phiên đăng nhập đã hết hạn.");
+          setDenied("login");
+          return;
+        }
+        if (err instanceof ApiError && err.status === 403) {
+          setDenied("forbidden");
+          return;
+        }
+        if (err instanceof ApiError) {
+          setError(err.message);
+          setRetryAfterSeconds(err.retryAfter ?? null);
+        } else {
+          setError("Không thể tải danh sách hãng xe. Vui lòng thử lại.");
+        }
+        setStatus("error");
+      }
+    },
+    [apiClient],
+  );
+
+  useEffect(() => {
+    if (!token || !canView) return;
+    void loadList(page, limit, applied);
+  }, [token, canView, page, limit, applied, loadList]);
+
+  function filtersFromDraft(nextDraft: DraftFilters): ListAdminMakesParams {
+    const filters: ListAdminMakesParams = { page: 1, limit };
+    const q = nextDraft.q.trim();
+    if (q) filters.q = q;
+    if (nextDraft.isVisible !== "") {
+      filters.isVisible = nextDraft.isVisible === "true";
+    }
+    return filters;
+  }
+
+  function handleApply() {
+    setApplied(filtersFromDraft(draft));
+    setPage(1);
+  }
+
+  function handleReset() {
+    setDraft(EMPTY_DRAFT);
+    setApplied({ page: 1, limit });
+    setPage(1);
+  }
+
+  function openCreate() {
+    setFormMake(null);
+    setFormMode("create");
+  }
+
+  function openEdit(make: AdminMakeSummary) {
+    setFormMake(make);
+    setFormMode("edit");
+  }
+
+  function closeForm() {
+    setFormMode(null);
+    setFormMake(null);
+  }
+
+  // 401/403 on a write: close the modal/dialog and switch the page to
+  // the login/forbidden state (§5.3, Rev 04). No auto-retry of the
+  // write, no success toast; the draft stays in the modal's local state
+  // (it is not cleared before the server confirms success).
+  function handleAuthError(status: 401 | 403) {
+    setFormMode(null);
+    setFormMake(null);
+    setDeleteTarget(null);
+    if (status === 401) {
+      setLoginMessage("Phiên đăng nhập đã hết hạn.");
+      setDenied("login");
+    } else {
+      setDenied("forbidden");
+    }
+  }
+
+  async function handleFormSubmit(values: CreateMakeInput | UpdateMakeInput) {
+    setSubmitting(true);
+    try {
+      if (formMode === "create") {
+        const created = await createMake(apiClient, values as CreateMakeInput);
+        showToast({
+          kind: "success",
+          title: `Đã tạo hãng xe “${created.name}”.`,
+        });
+      } else if (formMake) {
+        const updated = await updateMake(
+          apiClient,
+          formMake.slug,
+          values as UpdateMakeInput,
+        );
+        showToast({
+          kind: "success",
+          title: `Đã lưu hãng xe “${updated.name}”.`,
+        });
+      }
+      closeForm();
+      await loadList(page, limit, applied);
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function handleDelete(make: AdminMakeSummary) {
+    setDeleting(true);
+    try {
+      await deleteMake(apiClient, make.slug);
+      setDeleteTarget(null);
+      showToast({
+        kind: "success",
+        title: `Đã xóa hãng xe “${make.name}”.`,
+      });
+      await loadList(page, limit, applied);
+    } catch (err) {
+      // Rethrow so the delete dialog keeps its existing behavior (stays
+      // open and shows the API message itself — e.g. the 409
+      // VEHICLE_HAS_CHILDREN message with the per-type counts).
+      throw err;
+    } finally {
+      setDeleting(false);
+    }
+  }
+
+  // Which of the three §5.1 empty messages applies.
+  const hasActiveFilter =
+    applied.q !== undefined || applied.isVisible !== undefined;
+  const emptyMessage =
+    meta && meta.total === 0
+      ? hasActiveFilter
+        ? "Không có kết quả phù hợp với bộ lọc hiện tại."
+        : "Chưa có hãng xe nào."
+      : "Trang hiện tại không còn dữ liệu.";
+
+  if (!token || denied === "login") {
+    return (
+      <div className="rounded-md border border-neutral-200 bg-white p-6">
+        <h1 className="text-lg font-semibold text-neutral-900">Hãng xe</h1>
+        <p className="mt-2 text-body text-neutral-500">{loginMessage}</p>
+      </div>
+    );
+  }
+
+  if (!canView || denied === "forbidden") {
+    return (
+      <div className="rounded-md border border-neutral-200 bg-white p-6">
+        <h1 className="text-lg font-semibold text-neutral-900">Hãng xe</h1>
+        <p className="mt-2 text-body text-neutral-500">
+          Tài khoản của bạn không có quyền xem danh sách hãng xe.
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="text-lg font-semibold text-neutral-900">Hãng xe</h1>
+          <p className="mt-1 text-body text-neutral-500">
+            Quản lý hãng xe (không phải thương hiệu phụ tùng). Danh sách phẳng,
+            kể cả hãng đã ẩn.
+          </p>
+        </div>
+        {canCreate ? (
+          <Button variant="primary" onClick={openCreate}>
+            Tạo hãng xe
+          </Button>
+        ) : null}
+      </div>
+
+      <form
+        data-testid="make-filters"
+        className="flex flex-col gap-3 rounded-md border border-neutral-200 bg-white p-4"
+        onSubmit={(event) => {
+          event.preventDefault();
+          handleApply();
+        }}
+      >
+        <div className="flex flex-col gap-3 sm:flex-row">
+          <div className="min-w-0 flex-1">
+            <Input
+              label="Tìm theo tên hãng xe"
+              value={draft.q}
+              onChange={(event) =>
+                setDraft((current) => ({ ...current, q: event.target.value }))
+              }
+              placeholder="Nhập tên hãng xe…"
+            />
+          </div>
+          <div className="flex items-end gap-2">
+            <Button type="submit">Áp dụng</Button>
+            <Button variant="secondary" type="button" onClick={handleReset}>
+              Xóa lọc
+            </Button>
+          </div>
+        </div>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <Select
+            label="Hiển thị"
+            value={draft.isVisible}
+            onChange={(value) =>
+              setDraft((current) => ({
+                ...current,
+                isVisible: value as "" | "true" | "false",
+              }))
+            }
+            options={[
+              { value: "", label: "Tất cả" },
+              { value: "true", label: "Đã hiển thị" },
+              { value: "false", label: "Đã ẩn" },
+            ]}
+          />
+        </div>
+      </form>
+
+      <MakeTable
+        makes={makes}
+        meta={meta}
+        status={status}
+        errorMessage={error}
+        retryAfterSeconds={retryAfterSeconds}
+        onRetry={() => void loadList(page, limit, applied)}
+        page={page}
+        limit={limit}
+        onPageChange={setPage}
+        onLimitChange={(nextLimit) => {
+          setLimit(nextLimit);
+          setPage(1);
+        }}
+        canUpdate={canUpdate}
+        canDelete={canDelete}
+        onEdit={openEdit}
+        onDelete={setDeleteTarget}
+        emptyMessage={emptyMessage}
+      />
+
+      <MakeFormModal
+        open={formMode !== null}
+        mode={formMode ?? "create"}
+        initial={formMake}
+        submitting={submitting}
+        onClose={closeForm}
+        onSubmit={handleFormSubmit}
+        onAuthError={handleAuthError}
+      />
+
+      <DeleteMakeDialog
+        open={deleteTarget !== null}
+        make={deleteTarget}
+        confirming={deleting}
+        onClose={() => setDeleteTarget(null)}
+        onConfirm={handleDelete}
+        onAuthError={handleAuthError}
+      />
+    </div>
+  );
+}
