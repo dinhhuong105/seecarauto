@@ -2544,6 +2544,70 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
 
+  /admin/vehicles/makes:
+    get:
+      operationId: listAdminMakes
+      tags: [Vehicles]
+      summary: Danh sách hãng xe (admin, kèm đã ẩn)
+      description: Flat list, kể cả hãng xe đã ẩn. Phân trang + meta; lọc isVisible/q; sắp xếp name ASC → id ASC.
+      x-required-permission: vehicles.view
+      security: [{ AdminAuth: [] }]
+      parameters:
+        - name: isVisible
+          in: query
+          schema: { type: boolean }
+        - name: q
+          in: query
+          schema: { type: string }
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/LimitParam'
+      responses:
+        '200':
+          description: Danh sách hãng xe
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/VehicleMake' }
+                  meta: { $ref: '#/components/schemas/PaginationMeta' }
+        '400':
+          description: Input không hợp lệ
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '401':
+          description: Chưa đăng nhập
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '403':
+          description: Không có quyền vehicles.view
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '429':
+          description: Vượt rate limit admin (kèm header Retry-After)
+          headers:
+            Retry-After:
+              description: Số giây nên chờ trước khi thử lại
+              schema: { type: string, example: "60" }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '503':
+          description: Không xác minh được quyền / lỗi tạm thời (kèm header Retry-After)
+          headers:
+            Retry-After:
+              description: Số giây nên chờ trước khi thử lại (mặc định 5)
+              schema: { type: string, example: "5" }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
   /vehicles/makes:
     get:
       operationId: listVehicleMakes
@@ -2563,6 +2627,24 @@ paths:
                   data:
                     type: array
                     items: { $ref: '#/components/schemas/VehicleMake' }
+        '429':
+          description: Vượt rate limit public (kèm header Retry-After)
+          headers:
+            Retry-After:
+              description: Số giây nên chờ trước khi thử lại
+              schema: { type: string, example: "60" }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '503':
+          description: Dependency tạm thời không khả dụng (kèm header Retry-After)
+          headers:
+            Retry-After:
+              description: Số giây nên chờ trước khi thử lại (mặc định 5)
+              schema: { type: string, example: "5" }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
     post:
       operationId: createVehicleMake
       tags: [Vehicles]
@@ -2608,6 +2690,24 @@ paths:
               schema: { $ref: '#/components/schemas/Error' }
         '409':
           description: Slug trùng
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '429':
+          description: Vượt rate limit admin (kèm header Retry-After)
+          headers:
+            Retry-After:
+              description: Số giây nên chờ trước khi thử lại
+              schema: { type: string, example: "60" }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '503':
+          description: Không xác minh được quyền / lỗi tạm thời (kèm header Retry-After)
+          headers:
+            Retry-After:
+              description: Số giây nên chờ trước khi thử lại (mặc định 5)
+              schema: { type: string, example: "5" }
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
@@ -2670,13 +2770,29 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
+        '429':
+          description: Vượt rate limit admin (kèm header Retry-After)
+          headers:
+            Retry-After:
+              description: Số giây nên chờ trước khi thử lại
+              schema: { type: string, example: "60" }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '503':
+          description: Không xác minh được quyền / lỗi tạm thời (kèm header Retry-After)
+          headers:
+            Retry-After:
+              description: Số giây nên chờ trước khi thử lại (mặc định 5)
+              schema: { type: string, example: "5" }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
     delete:
       operationId: deleteVehicleMake
       tags: [Vehicles]
       summary: Xóa hãng xe (admin) — chặn khi còn model/fitment
       x-required-permission: vehicles.delete
-      x-status: provisional
-      x-blocked-by: PD-05 (quy tắc xóa khi còn dữ liệu liên quan do Henry chốt — xem API_SPEC mục 21)
       security: [{ AdminAuth: [] }]
       parameters:
         - name: slug
@@ -2707,6 +2823,24 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
+        '429':
+          description: Vượt rate limit admin (kèm header Retry-After)
+          headers:
+            Retry-After:
+              description: Số giây nên chờ trước khi thử lại
+              schema: { type: string, example: "60" }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '503':
+          description: Không xác minh được quyền / lỗi tạm thời (kèm header Retry-After)
+          headers:
+            Retry-After:
+              description: Số giây nên chờ trước khi thử lại (mặc định 5)
+              schema: { type: string, example: "5" }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
     get:
       operationId: getVehicleMake
       tags: [Vehicles]
@@ -2727,6 +2861,24 @@ paths:
                   data: { $ref: '#/components/schemas/VehicleMake' }
         '404':
           description: Hãng xe không tồn tại hoặc đã ẩn
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '429':
+          description: Vượt rate limit public (kèm header Retry-After)
+          headers:
+            Retry-After:
+              description: Số giây nên chờ trước khi thử lại
+              schema: { type: string, example: "60" }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '503':
+          description: Dependency tạm thời không khả dụng (kèm header Retry-After)
+          headers:
+            Retry-After:
+              description: Số giây nên chờ trước khi thử lại (mặc định 5)
+              schema: { type: string, example: "5" }
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
@@ -5731,7 +5883,7 @@ paths:
         - name: entityType
           in: query
           description: '"users" trả 4 sự kiện auth (D-09), khác USER (3 action: user.roles_assigned, user.roles_removed, user.permissions_updated) và PRODUCT (3 action: product.created, product.updated, product.deleted)'
-          schema: { type: string, enum: [ROLE, ORDER, FITMENT, PRODUCT, CATEGORY, BRAND, VEHICLE, ARTICLE, USER, users] }
+          schema: { type: string, enum: [ROLE, ORDER, FITMENT, PRODUCT, CATEGORY, BRAND, MAKE, VEHICLE, ARTICLE, USER, users] }
         - name: entityId
           in: query
           schema: { type: string, format: uuid }

@@ -69,7 +69,7 @@ Hai mã `LAST_SUPER_ADMIN` / `LAST_SUPER_ADMIN_ROLE` có hiệu lực từ M06-0
 | `CATEGORY_HAS_PRODUCTS` | Xóa danh mục còn sản phẩm (FR-020) — kèm số lượng sản phẩm để admin chuyển trước | `{ "statusCode": 409, "message": "Danh mục còn 12 sản phẩm, cần chuyển sản phẩm trước khi xóa.", "error": "CATEGORY_HAS_PRODUCTS" }` |
 | `CATEGORY_HAS_CHILDREN` | Xóa danh mục còn danh mục con (FR-015, PD-05, GAP-02 A — M03-02) — kèm số lượng danh mục con để admin chuyển/xóa trước | `{ "statusCode": 409, "message": "Danh mục còn 3 danh mục con, cần chuyển hoặc xóa danh mục con trước khi xóa.", "error": "CATEGORY_HAS_CHILDREN" }` |
 | `BRAND_HAS_PRODUCTS` | Xóa thương hiệu còn sản phẩm (FR-020) — kèm số lượng sản phẩm để admin chuyển trước (GAP-02 A, M03-02) | `{ "statusCode": 409, "message": "Thương hiệu còn 5 sản phẩm, cần chuyển sản phẩm trước khi xóa.", "error": "BRAND_HAS_PRODUCTS" }` |
-| `VEHICLE_HAS_CHILDREN` | Xóa hãng/dòng/thế hệ còn dữ liệu con hoặc fitment (PD-05, RESTRICT) | `{ "statusCode": 409, "message": "Không thể xóa vì còn dữ liệu liên quan.", "error": "VEHICLE_HAS_CHILDREN" }` |
+| `VEHICLE_HAS_CHILDREN` | Xóa hãng/dòng/thế hệ còn dữ liệu con hoặc fitment (PD-05, RESTRICT) — kèm số lượng từng loại để admin chuyển trước (M04-01: hãng xe kèm số dòng xe / cấu hình xe / mã OEM) | `{ "statusCode": 409, "message": "Hãng xe còn 3 dòng xe, 2 cấu hình xe và 1 mã OEM.", "error": "VEHICLE_HAS_CHILDREN" }` |
 | `PRODUCT_HAS_ORDERS` | Xóa (thay vì ẩn) sản phẩm đã có trong đơn hàng (ERD RESTRICT, PD-05) | `{ "statusCode": 409, "message": "Sản phẩm đã có trong đơn hàng, chỉ có thể ẩn chứ không xóa.", "error": "PRODUCT_HAS_ORDERS" }` |
 | `INVALID_STATUS_TRANSITION` | Chuyển trạng thái đơn sai thứ tự (vd: PENDING → COMPLETED) hoặc thao tác không hợp lệ với trạng thái hiện tại | `{ "statusCode": 409, "message": "Không thể chuyển đơn từ trạng thái hiện tại sang trạng thái này.", "error": "INVALID_STATUS_TRANSITION" }` |
 | `ORDER_CANCELLED` | Thao tác sửa trạng thái/thông tin trên đơn đã hủy (FR-064) | `{ "statusCode": 409, "message": "Đơn hàng đã hủy, không thể thay đổi.", "error": "ORDER_CANCELLED" }` |
@@ -156,6 +156,7 @@ Các mã dưới đây **không phải mã lỗi top-level** — chúng chỉ xu
 | `CATEGORY_HAS_PRODUCTS` | Số sản phẩm trong danh mục (kèm trong `details` để admin chuyển trước) | `DELETE /categories/{slug}` (M03-02) | `409 CATEGORY_HAS_PRODUCTS` |
 | `CATEGORY_HAS_CHILDREN` | Số danh mục con (kèm trong `details` để admin chuyển/xóa trước) | `DELETE /categories/{slug}` (M03-02) | `409 CATEGORY_HAS_CHILDREN` |
 | `BRAND_HAS_PRODUCTS` | Số sản phẩm của thương hiệu (kèm trong `details` để admin chuyển trước) | `DELETE /brands/{slug}` (M03-02) | `409 BRAND_HAS_PRODUCTS` |
+| `VEHICLE_HAS_CHILDREN` | Số dòng xe / cấu hình xe / mã OEM của hãng xe (kèm trong `details` để admin chuyển trước) | `DELETE /vehicles/makes/{slug}` (M04-01) | `409 VEHICLE_HAS_CHILDREN` |
 | `PRODUCT_HAS_ORDERS` | Sản phẩm đã có trong đơn hàng (kèm trong `details`) | `DELETE /admin/products/{productId}` | `409 PRODUCT_HAS_ORDERS` |
 
 Ghi chú: `MIN_VALUE` chỉ xuất hiện trong ví dụ minh họa của `VALIDATION_ERROR` ở mục 1, hiện chưa có code nào sinh ra (constraint `@Min` của class-validator map thành `MIN` qua fallback ở `app-setup.ts`) — giữ nguyên ví dụ, không đổi semantics ở Stage 1; nếu implementation sau này sinh `MIN_VALUE` thật thì bổ sung vào bảng trên.
