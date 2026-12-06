@@ -1,4 +1,5 @@
 import { Prisma } from "@prisma/client";
+import { MAX_SLUG_ATTEMPTS } from "../common/slug.util";
 import { MakesService } from "./makes.service";
 import { MakesException } from "./makes.errors";
 
@@ -233,6 +234,47 @@ describe("MakesService (unit)", () => {
       const created = await service.createMake(ACTOR, { name: "Toyota" });
       expect(created.slug).toBe("toyota-3");
       expect(tx.vehicleMake.create).toHaveBeenCalledTimes(3);
+    });
+
+    // ChatGPT Step 1c point (A): the retry-exhaustion branch had no
+    // coverage (the test above only proves -2/-3 then success).
+    // Every one of the 10 attempts collides on the slug unique
+    // constraint, so the loop must stop at the bound — never an
+    // infinite loop — and answer 503 with no row and no audit row.
+    it("retry exhaustion: 10 slug collisions -> 503, no record, no audit", async () => {
+      tx.vehicleMake.create.mockRejectedValue(p2002());
+      const err = await expectMakesError(
+        service.createMake(ACTOR, { name: "Toyota" }),
+        503,
+        "SERVICE_UNAVAILABLE",
+      );
+      expect(err.getResponse()).toMatchObject({ retryAfter: 5 });
+      // (a) stops after exactly the bound: 10 attempts (base + -2..-10),
+      // one transaction per attempt, no 11th attempt.
+      expect(tx.vehicleMake.create).toHaveBeenCalledTimes(MAX_SLUG_ATTEMPTS);
+      expect(prisma.$transaction).toHaveBeenCalledTimes(MAX_SLUG_ATTEMPTS);
+      expect(
+        tx.vehicleMake.create.mock.calls.map(
+          (call) => (call[0] as { data: { slug: string } }).data.slug,
+        ),
+      ).toEqual([
+        "toyota",
+        "toyota-2",
+        "toyota-3",
+        "toyota-4",
+        "toyota-5",
+        "toyota-6",
+        "toyota-7",
+        "toyota-8",
+        "toyota-9",
+        "toyota-10",
+      ]);
+      // (c) no record was created: every create threw P2002, so no
+      // transaction ever committed and nothing downstream ran.
+      expect(cache.invalidateModule).not.toHaveBeenCalled();
+      // (d) no audit row for the failed creation: audit.record lives
+      // inside the transaction, after the create that always threw.
+      expect(audit.record).not.toHaveBeenCalled();
     });
 
     it("explicit slug collision -> 409 SLUG_DUPLICATE + suggestedSlug", async () => {
