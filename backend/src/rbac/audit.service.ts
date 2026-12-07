@@ -59,12 +59,23 @@ export const RBAC_AUDIT_ACTIONS = [
   "make.created",
   "make.updated",
   "make.deleted",
+  // M04-02 Step 1c (Q-04(a)): model/generation/variant actions,
+  // shared entityType VEHICLE (no fallback to USER).
+  "model.created",
+  "model.updated",
+  "model.deleted",
+  "generation.created",
+  "generation.updated",
+  "generation.deleted",
+  "variant.created",
+  "variant.updated",
+  "variant.deleted",
 ] as const;
 
 export type RbacAuditAction = (typeof RBAC_AUDIT_ACTIONS)[number];
 
 export type RbacAuditEntityType =
-  "ROLE" | "USER" | "PRODUCT" | "CATEGORY" | "BRAND" | "MAKE";
+  "ROLE" | "USER" | "PRODUCT" | "CATEGORY" | "BRAND" | "MAKE" | "VEHICLE";
 
 export interface RbacAuditInput {
   actorId: string;
@@ -157,7 +168,11 @@ export async function recordRbacAudit(
           ? "BRAND"
           : input.action.startsWith("make.")
             ? "MAKE"
-            : "USER";
+            : input.action.startsWith("model.") ||
+                input.action.startsWith("generation.") ||
+                input.action.startsWith("variant.")
+              ? "VEHICLE"
+              : "USER";
   if (input.entityType !== expectedEntityType) {
     throw RbacException.validationError([
       {
