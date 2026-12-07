@@ -21,6 +21,12 @@ import { HttpException } from "@nestjs/common";
 //   and `details` carries the same counts as DETAIL objects.
 // - 409 SLUG_DUPLICATE — explicit slug collision inside its scope,
 //   with `suggestedSlug`.
+// - 409 SLUG_AMBIGUOUS — a slug lookup matches several visible
+//   models (FIX-1C-01, Q-1C-03): the model slug is only unique
+//   inside its make (@@unique([makeId, slug])), so a bare
+//   /vehicles/models/{slug} address cannot pick one. The client
+//   must use the full page address /vehicles/{makeSlug}/{modelSlug}.
+//   `details` carries field "slug", code "AMBIGUOUS".
 // - 400 VALIDATION_ERROR — parent missing (field + NOT_FOUND), bad
 //   slug pattern (DTO), yearTo < yearFrom (INVALID_RANGE), name
 //   that cannot produce a slug (UNSLUGIFIABLE).
@@ -34,6 +40,7 @@ export type VehiclesErrorCode =
   | "VEHICLE_NOT_FOUND"
   | "VEHICLE_HAS_CHILDREN"
   | "SLUG_DUPLICATE"
+  | "SLUG_AMBIGUOUS"
   | "VALIDATION_ERROR"
   | "SERVICE_UNAVAILABLE";
 
@@ -211,6 +218,32 @@ export class VehiclesException extends HttpException {
       "VALIDATION_ERROR",
       "Dữ liệu gửi lên không hợp lệ.",
       { details },
+    );
+  }
+
+  /**
+   * A slug lookup matches several visible models (FIX-1C-01,
+   * Q-1C-03). Proposed code + status for ChatGPT to accept or
+   * change: 409 SLUG_AMBIGUOUS (same 409 family as SLUG_DUPLICATE
+   * — the address conflicts with the resource state; it is not a
+   * client validation error (400) and the resource is not missing
+   * (404)). The message tells the client to use the full page
+   * address /vehicles/{makeSlug}/{modelSlug}.
+   */
+  static slugAmbiguous(): VehiclesException {
+    return new VehiclesException(
+      409,
+      "SLUG_AMBIGUOUS",
+      "Đường dẫn này trùng với nhiều dòng xe, vui lòng dùng địa chỉ đầy đủ gồm hãng xe và dòng xe.",
+      {
+        details: [
+          {
+            field: "slug",
+            code: "AMBIGUOUS",
+            message: "Slug trùng với nhiều dòng xe.",
+          },
+        ],
+      },
     );
   }
 

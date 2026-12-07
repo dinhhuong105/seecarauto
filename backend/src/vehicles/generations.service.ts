@@ -136,18 +136,32 @@ export class GenerationsService {
    *
    *  NOTE — scoped slug (schema: @@unique([makeId, slug])): the
    *  model lookup is findFirst ordered by id ASC (same as
-   *  ModelsService.getPublicModelBySlug). */
+   *  ModelsService.getPublicModelBySlug).
+   *
+   *  FIX-1C-01 (Q-1C-03) — same rule as the model detail: the
+   *  lookup NO LONGER silently picks the smallest-id row. The
+   *  candidate set is the VISIBLE models with this slug: 0 → 404,
+   *  exactly 1 → list its generations, more than 1 → 409
+   *  SLUG_AMBIGUOUS (use the full page address
+   *  /vehicles/{makeSlug}/{modelSlug}). The make-visibility check
+   *  below stays (a visible model under a hidden make is still a
+   *  404, same as before). */
   async listPublicGenerationsOfModel(
     modelSlug: string,
   ): Promise<VehicleGenerationResponse[]> {
-    const model = await this.prisma.vehicleModel.findFirst({
+    const models = await this.prisma.vehicleModel.findMany({
       where: { slug: modelSlug },
       orderBy: { id: "asc" },
       select: { id: true, isVisible: true, makeId: true },
     });
-    if (model === null || !model.isVisible) {
+    const visible = models.filter((row) => row.isVisible);
+    if (visible.length === 0) {
       throw VehiclesException.notFound();
     }
+    if (visible.length > 1) {
+      throw VehiclesException.slugAmbiguous();
+    }
+    const model = visible[0];
     const make = await this.prisma.vehicleMake.findUnique({
       where: { id: model.makeId },
       select: { isVisible: true },

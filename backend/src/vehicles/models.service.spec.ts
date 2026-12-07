@@ -203,10 +203,9 @@ describe("ModelsService (unit)", () => {
 
   describe("getPublicModelBySlug", () => {
     it("returns the visible model (makeId only, no nested make)", async () => {
-      prisma.vehicleModel.findFirst.mockResolvedValue({
-        ...makeModelRow(),
-        make: { isVisible: true },
-      });
+      prisma.vehicleModel.findMany.mockResolvedValue([
+        { ...makeModelRow(), make: { isVisible: true } },
+      ]);
       expect(await service.getPublicModelBySlug("vios")).toEqual({
         id: MODEL_ID,
         makeId: MAKE_ID,
@@ -217,16 +216,15 @@ describe("ModelsService (unit)", () => {
     });
 
     it("404s a hidden model (same as a missing one)", async () => {
-      prisma.vehicleModel.findFirst.mockResolvedValue({
-        ...makeModelRow({ isVisible: false }),
-        make: { isVisible: true },
-      });
+      prisma.vehicleModel.findMany.mockResolvedValue([
+        { ...makeModelRow({ isVisible: false }), make: { isVisible: true } },
+      ]);
       await expectVehiclesError(
         service.getPublicModelBySlug("vios"),
         404,
         "VEHICLE_NOT_FOUND",
       );
-      prisma.vehicleModel.findFirst.mockResolvedValue(null);
+      prisma.vehicleModel.findMany.mockResolvedValue([]);
       await expectVehiclesError(
         service.getPublicModelBySlug("nope"),
         404,
@@ -235,15 +233,58 @@ describe("ModelsService (unit)", () => {
     });
 
     it("404s when the make is hidden (same as a missing model)", async () => {
-      prisma.vehicleModel.findFirst.mockResolvedValue({
-        ...makeModelRow(),
-        make: { isVisible: false },
-      });
+      prisma.vehicleModel.findMany.mockResolvedValue([
+        { ...makeModelRow(), make: { isVisible: false } },
+      ]);
       await expectVehiclesError(
         service.getPublicModelBySlug("vios"),
         404,
         "VEHICLE_NOT_FOUND",
       );
+    });
+
+    it("409s SLUG_AMBIGUOUS when the slug matches two visible models (FIX-1C-01, Q-1C-03)", async () => {
+      prisma.vehicleModel.findMany.mockResolvedValue([
+        {
+          ...makeModelRow(),
+          make: { isVisible: true },
+        },
+        {
+          ...makeModelRow({
+            id: "33333333-3333-4333-8333-333333333333",
+            makeId: "44444444-4444-4444-8444-444444444444",
+            name: "Vios (hãng khác)",
+          }),
+          make: { isVisible: true },
+        },
+      ]);
+      await expectVehiclesError(
+        service.getPublicModelBySlug("vios"),
+        409,
+        "SLUG_AMBIGUOUS",
+      );
+    });
+
+    it("returns the visible model when the same slug exists on a hidden model", async () => {
+      prisma.vehicleModel.findMany.mockResolvedValue([
+        { ...makeModelRow(), make: { isVisible: true } },
+        {
+          ...makeModelRow({
+            id: "33333333-3333-4333-8333-333333333333",
+            makeId: "44444444-4444-4444-8444-444444444444",
+            name: "Vios (đã ẩn)",
+            isVisible: false,
+          }),
+          make: { isVisible: true },
+        },
+      ]);
+      expect(await service.getPublicModelBySlug("vios")).toEqual({
+        id: MODEL_ID,
+        makeId: MAKE_ID,
+        name: "Vios",
+        slug: "vios",
+        isVisible: true,
+      });
     });
   });
 
@@ -334,6 +375,17 @@ describe("ModelsService (unit)", () => {
         service.getVehiclePage("toyota", "vios", {}),
         404,
         "VEHICLE_NOT_FOUND",
+      );
+    });
+
+    it("scopes the model lookup by makeId (FIX-1C-01: no cross-make shadowing)", async () => {
+      prisma.vehicleMake.findUnique.mockResolvedValue(makeMakeRow());
+      prisma.vehicleModel.findFirst.mockResolvedValue(makeModelRow());
+      await service.getVehiclePage("toyota", "vios", {});
+      expect(prisma.vehicleModel.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({ slug: "vios", makeId: MAKE_ID }),
+        }),
       );
     });
   });
@@ -687,11 +739,11 @@ describe("ModelsService (unit)", () => {
       prisma.vehicleModel.findUnique.mockResolvedValueOnce({ id: MODEL_ID });
       await service.updateModelBySlugOrId(ACTOR, MODEL_ID, { name: "Vios G" });
       expect(tx.vehicleModel.update).toHaveBeenCalled();
-      expect(prisma.vehicleModel.findFirst).not.toHaveBeenCalled();
+      expect(prisma.vehicleModel.findMany).not.toHaveBeenCalled();
     });
 
     it("falls back to slug when the UUID lookup misses", async () => {
-      prisma.vehicleModel.findFirst.mockResolvedValueOnce({ id: MODEL_ID });
+      prisma.vehicleModel.findMany.mockResolvedValueOnce([{ id: MODEL_ID }]);
       await service.deleteModelBySlugOrId(ACTOR, "vios");
       expect(tx.vehicleModel.delete).toHaveBeenCalledWith({
         where: { id: MODEL_ID },
@@ -699,12 +751,25 @@ describe("ModelsService (unit)", () => {
     });
 
     it("404s an unknown slug-or-UUID", async () => {
-      prisma.vehicleModel.findFirst.mockResolvedValue(null);
+      prisma.vehicleModel.findMany.mockResolvedValue([]);
       await expectVehiclesError(
         service.deleteModelBySlugOrId(ACTOR, "nope"),
         404,
         "VEHICLE_NOT_FOUND",
       );
+    });
+
+    it("409s SLUG_AMBIGUOUS when the slug matches two models (FIX-1C-01, Q-1C-03)", async () => {
+      prisma.vehicleModel.findMany.mockResolvedValue([
+        { id: MODEL_ID },
+        { id: "33333333-3333-4333-8333-333333333333" },
+      ]);
+      await expectVehiclesError(
+        service.deleteModelBySlugOrId(ACTOR, "vios"),
+        409,
+        "SLUG_AMBIGUOUS",
+      );
+      expect(tx.vehicleModel.delete).not.toHaveBeenCalled();
     });
   });
 });

@@ -174,27 +174,39 @@ export class ModelsService {
    * make does not exist / is hidden (no distinction, per contract).
    *
    * NOTE — scoped slug (schema: @@unique([makeId, slug]), NOT a
-   * global unique): the same slug can exist under two makes, so
-   * this lookup is findFirst ordered by id ASC — deterministic,
-   * but the canonical unambiguous address of a model is the
-   * vehicle page /vehicles/{makeSlug}/{modelSlug}. Recorded in
-   * the Step 1c report for ChatGPT.
+   * global unique): the same slug can exist under two makes.
+   * FIX-1C-01 (Q-1C-03): the lookup NO LONGER silently picks the
+   * smallest-id row. The candidate set is the VISIBLE models with
+   * this slug (visible model + visible make): 0 → 404, exactly 1
+   * → return it, more than 1 → 409 SLUG_AMBIGUOUS (the client
+   * must use the full page address
+   * /vehicles/{makeSlug}/{modelSlug}). A hidden model sharing the
+   * slug does not make the address ambiguous — it is not a public
+   * candidate. No lock is needed: this is a read-only decision on
+   * the current state (slug uniqueness per make is enforced by
+   * the DB constraint, so ambiguity is a data state, not a race).
    *
    * NOTE (contract interpretation, Step 1c report): API_SPEC §10:240
    * says the detail returns "kèm hãng" — but the OpenAPI
    * VehicleModel schema has only `makeId`, no nested `make` object.
    * This follows the OpenAPI schema exactly; the make's own
    * name/slug are reachable via GET /vehicles/makes/{slug}.
+   * (Q-1C-02: ChatGPT decided per OpenAPI.)
    */
   async getPublicModelBySlug(slug: string): Promise<VehicleModelResponse> {
-    const row = await this.prisma.vehicleModel.findFirst({
+    const rows = await this.prisma.vehicleModel.findMany({
       where: { slug },
       orderBy: { id: "asc" },
       select: { ...MODEL_SELECT, make: { select: { isVisible: true } } },
     });
-    if (row === null || !row.isVisible || !row.make.isVisible) {
+    const visible = rows.filter((row) => row.isVisible && row.make.isVisible);
+    if (visible.length === 0) {
       throw VehiclesException.notFound();
     }
+    if (visible.length > 1) {
+      throw VehiclesException.slugAmbiguous();
+    }
+    const row = visible[0];
     // The make is checked for visibility only — the response carries
     // makeId, not a nested make object (OpenAPI VehicleModel).
     return toVehicleModelResponse({
@@ -229,8 +241,14 @@ export class ModelsService {
     if (make === null || !make.isVisible) {
       throw VehiclesException.notFound();
     }
+    // FIX-1C-01 (Q-1C-03): the model lookup is scoped by makeId —
+    // the slug is only unique inside its make, so a bare
+    // findFirst({ slug }) could return another make's model (and
+    // 404 the right page when that row sorts first by id). With
+    // makeId in the where clause the lookup is unambiguous by
+    // construction; the makeId check below stays as defense.
     const model = await this.prisma.vehicleModel.findFirst({
-      where: { slug: modelSlug },
+      where: { slug: modelSlug, makeId: make.id },
       orderBy: { id: "asc" },
       select: MODEL_SELECT,
     });
@@ -613,7 +631,14 @@ export class ModelsService {
 
   /** Resolves a slug-or-UUID path param to a model id (Q-08(a)).
    *  A UUID-form value is tried as an id first, then as a slug (a
-   *  slug that happens to look like a UUID still resolves). */
+   *  slug that happens to look like a UUID still resolves).
+   *
+   *  FIX-1C-01 (Q-1C-03): the slug fallback NO LONGER silently
+   *  picks the smallest-id row when the slug exists under several
+   *  makes — that could PATCH/DELETE the wrong model. Admin sees
+   *  hidden rows too, so the candidate set here is ALL models with
+   *  the slug: 0 → 404, exactly 1 → its id, more than 1 → 409
+   *  SLUG_AMBIGUOUS (the admin must address the model by UUID). */
   private async resolveModelId(slugOrId: string): Promise<string> {
     if (isUuid(slugOrId)) {
       const byId = await this.prisma.vehicleModel.findUnique({
@@ -622,13 +647,14 @@ export class ModelsService {
       });
       if (byId !== null) return byId.id;
     }
-    const bySlug = await this.prisma.vehicleModel.findFirst({
+    const bySlug = await this.prisma.vehicleModel.findMany({
       where: { slug: slugOrId },
       orderBy: { id: "asc" },
       select: { id: true },
     });
-    if (bySlug === null) throw VehiclesException.notFound();
-    return bySlug.id;
+    if (bySlug.length === 0) throw VehiclesException.notFound();
+    if (bySlug.length > 1) throw VehiclesException.slugAmbiguous();
+    return bySlug[0].id;
   }
 
   /**

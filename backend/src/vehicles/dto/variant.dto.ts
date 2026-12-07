@@ -16,10 +16,11 @@ import { toQueryBoolean } from "../../categories/dto/category.dto";
 // POST /api/v1/vehicles/variants body (M04-02 Step 1c, plan §3.2).
 // `generationId` must exist — missing generation -> 400 "Thế hệ
 // không tồn tại." (plan §3.4, P-01). `note` is an optional free-text
-// note (schema.prisma VehicleVariant.note, plan §3.2) — it is NOT in
-// the OpenAPI request bodies / VehicleVariant schema (Step 1b
-// contract gap, noted in the Step 1c report for ChatGPT to rule on);
-// the DTO still accepts and stores it, and the mapper returns it.
+// note (schema.prisma VehicleVariant.note, plan §3.2) — FIX-1C-01
+// (Q-1C-01: ChatGPT decided to KEEP the field) added it to the
+// OpenAPI VehicleVariant schema + create/update request bodies,
+// so the DTO, mapper and OpenAPI now agree: nullable, optional,
+// string-or-null.
 //
 // `note: null` in PATCH clears the note (plain @IsOptional, not
 // NonNullable, on purpose — same as yearTo on generations).

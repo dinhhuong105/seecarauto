@@ -1030,6 +1030,102 @@ describe("Vehicle Models/Generations/Variants (e2e)", () => {
     });
   });
 
+  // ------------------------------------------------------------ FIX-1C-01 ambiguous slug (Q-1C-03)
+
+  describe("ambiguous slug (FIX-1C-01, Q-1C-03)", () => {
+    const DUP_SLUG = "e2e-dup-vios";
+
+    async function makeDuplicateModels() {
+      const makeA = await makeMake({ slug: "e2e-dup-a" });
+      const makeB = await makeMake({ slug: "e2e-dup-b" });
+      const modelA = await makeModel(makeA.id, {
+        name: "E2E Vios A",
+        slug: DUP_SLUG,
+      });
+      const modelB = await makeModel(makeB.id, {
+        name: "E2E Vios B",
+        slug: DUP_SLUG,
+      });
+      return { makeA, makeB, modelA, modelB };
+    }
+
+    it("GET /vehicles/models/{slug} with two visible models -> 409 SLUG_AMBIGUOUS, no arbitrary model", async () => {
+      const { modelA, modelB } = await makeDuplicateModels();
+      const res = await req("get", `/vehicles/models/${DUP_SLUG}`);
+      expect(res.status).toBe(409);
+      expect(res.body.statusCode).toBe(409);
+      expect(res.body.error).toBe("SLUG_AMBIGUOUS");
+      expect(res.body.details).toEqual([
+        expect.objectContaining({ field: "slug", code: "AMBIGUOUS" }),
+      ]);
+      // No model is returned — neither the smallest-id row nor any other.
+      expect(res.body.data).toBeUndefined();
+      expect(res.body.data?.id).not.toBe(modelA.id);
+      expect(res.body.data?.id).not.toBe(modelB.id);
+    });
+
+    it("GET /vehicles/models/{slug}/generations with two visible models -> 409 SLUG_AMBIGUOUS", async () => {
+      await makeDuplicateModels();
+      const res = await req("get", `/vehicles/models/${DUP_SLUG}/generations`);
+      expect(res.status).toBe(409);
+      expect(res.body.error).toBe("SLUG_AMBIGUOUS");
+      expect(res.body.data).toBeUndefined();
+    });
+
+    it("one visible + one hidden model with the same slug -> 200 returns the visible one", async () => {
+      const makeA = await makeMake({ slug: "e2e-dup-a" });
+      const makeB = await makeMake({ slug: "e2e-dup-b" });
+      const visible = await makeModel(makeA.id, {
+        name: "E2E Vios A",
+        slug: DUP_SLUG,
+      });
+      await makeModel(makeB.id, {
+        name: "E2E Vios B",
+        slug: DUP_SLUG,
+        isVisible: false,
+      });
+      const res = await req("get", `/vehicles/models/${DUP_SLUG}`);
+      expect(res.status).toBe(200);
+      expect(res.body.data.id).toBe(visible.id);
+      const gens = await req("get", `/vehicles/models/${DUP_SLUG}/generations`);
+      expect(gens.status).toBe(200);
+      expect(gens.body.data).toEqual([]);
+    });
+
+    it("GET /vehicles/{makeSlug}/{modelSlug} stays unambiguous for the same slug under both makes", async () => {
+      const { makeA, makeB, modelA, modelB } = await makeDuplicateModels();
+      const pageA = await req("get", `/vehicles/${makeA.slug}/${DUP_SLUG}`);
+      expect(pageA.status).toBe(200);
+      expect(pageA.body.data.model.id).toBe(modelA.id);
+      const pageB = await req("get", `/vehicles/${makeB.slug}/${DUP_SLUG}`);
+      expect(pageB.status).toBe(200);
+      expect(pageB.body.data.model.id).toBe(modelB.id);
+    });
+
+    it("PATCH /vehicles/models/{slug} with two models -> 409 SLUG_AMBIGUOUS, nothing updated", async () => {
+      const { token } = await adminWith(["vehicles.update"]);
+      const { modelA, modelB } = await makeDuplicateModels();
+      const res = await req(
+        "patch",
+        `/vehicles/models/${DUP_SLUG}`,
+        token,
+      ).send({
+        name: "E2E Should Not Apply",
+      });
+      expect(res.status).toBe(409);
+      expect(res.body.error).toBe("SLUG_AMBIGUOUS");
+      // Neither model was renamed.
+      expect(
+        (await prisma.vehicleModel.findUnique({ where: { id: modelA.id } }))
+          ?.name,
+      ).toBe("E2E Vios A");
+      expect(
+        (await prisma.vehicleModel.findUnique({ where: { id: modelB.id } }))
+          ?.name,
+      ).toBe("E2E Vios B");
+    });
+  });
+
   // ------------------------------------------------------------ M2-09 DELETE matrix (models)
 
   describe("DELETE RESTRICT matrix — models (M2-09)", () => {
