@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Button, Select } from "@seecarauto/ui";
+import Link from "next/link";
+import { Button, Select, Tooltip } from "@seecarauto/ui";
 import type { AdminMakeSummary, PaginationMeta } from "../../lib/vehicles-api";
 
 /**
@@ -107,8 +108,6 @@ export function MakeTable({
     }, 1000);
     return () => clearInterval(timer);
   }, [retryAfterSeconds]);
-
-  const showActions = canUpdate || canDelete;
 
   if (status === "loading") {
     return (
@@ -248,11 +247,9 @@ export function MakeTable({
               <th scope="col" className="px-4 py-3">
                 Hiển thị
               </th>
-              {showActions ? (
-                <th scope="col" className="px-4 py-3">
-                  Thao tác
-                </th>
-              ) : null}
+              <th scope="col" className="px-4 py-3">
+                Thao tác
+              </th>
             </tr>
           </thead>
           <tbody>
@@ -284,30 +281,55 @@ export function MakeTable({
                     {item.isVisible ? "Đã hiển thị" : "Đã ẩn"}
                   </span>
                 </td>
-                {showActions ? (
-                  <td className="px-4 py-3">
-                    <div className="flex gap-2">
-                      {canUpdate ? (
-                        <Button
-                          variant="secondary"
-                          size="sm"
-                          onClick={() => onEdit(item)}
+                {/* The drill-down is navigation (vehicles.view is
+                    enough), so it renders even when neither Sửa nor
+                    Xóa does — the "Thao tác" column always exists now. */}
+                <td className="px-4 py-3">
+                  <div className="flex gap-2">
+                    {canUpdate ? (
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        onClick={() => onEdit(item)}
+                      >
+                        Sửa
+                      </Button>
+                    ) : null}
+                    {canDelete ? (
+                      <Button
+                        variant="danger"
+                        size="sm"
+                        onClick={() => onDelete(item)}
+                      >
+                        Xóa
+                      </Button>
+                    ) : null}
+                    {/* M04-02 Step 2 §3.5: drill-down to the make's
+                        models. The make name rides along as a
+                        display-only hint (never an identifier). */}
+                    <Tooltip label="Dòng xe">
+                      <Link
+                        href={`/vehicles/models?makeId=${item.id}&makeName=${encodeURIComponent(item.name)}`}
+                        data-testid="make-models-link"
+                        aria-label={`Dòng xe của ${item.name}`}
+                        className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-neutral-200 bg-white text-neutral-900 hover:bg-neutral-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:ring-offset-2"
+                      >
+                        <svg
+                          className="h-[18px] w-[18px]"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="2"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          aria-hidden="true"
                         >
-                          Sửa
-                        </Button>
-                      ) : null}
-                      {canDelete ? (
-                        <Button
-                          variant="danger"
-                          size="sm"
-                          onClick={() => onDelete(item)}
-                        >
-                          Xóa
-                        </Button>
-                      ) : null}
-                    </div>
-                  </td>
-                ) : null}
+                          <path d="M9 6l6 6-6 6" />
+                        </svg>
+                      </Link>
+                    </Tooltip>
+                  </div>
+                </td>
               </tr>
             ))}
           </tbody>
@@ -347,28 +369,48 @@ export function MakeTable({
                 </span>
               ) : null}
             </div>
-            {showActions ? (
-              <div className="mt-3 flex gap-2">
-                {canUpdate ? (
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    onClick={() => onEdit(item)}
+            <div className="mt-3 flex gap-2">
+              {canUpdate ? (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => onEdit(item)}
+                >
+                  Sửa
+                </Button>
+              ) : null}
+              {canDelete ? (
+                <Button
+                  variant="danger"
+                  size="sm"
+                  onClick={() => onDelete(item)}
+                >
+                  Xóa
+                </Button>
+              ) : null}
+              {/* M04-02 Step 2 §3.5: drill-down to the make's models. */}
+              <Tooltip label="Dòng xe">
+                <Link
+                  href={`/vehicles/models?makeId=${item.id}&makeName=${encodeURIComponent(item.name)}`}
+                  data-testid="make-models-link"
+                  aria-label={`Dòng xe của ${item.name}`}
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-neutral-200 bg-white text-neutral-900 hover:bg-neutral-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:ring-offset-2"
+                >
+                  <svg
+                    className="h-[18px] w-[18px]"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
                   >
-                    Sửa
-                  </Button>
-                ) : null}
-                {canDelete ? (
-                  <Button
-                    variant="danger"
-                    size="sm"
-                    onClick={() => onDelete(item)}
-                  >
-                    Xóa
-                  </Button>
-                ) : null}
-              </div>
-            ) : null}
+                    <path d="M9 6l6 6-6 6" />
+                  </svg>
+                </Link>
+              </Tooltip>
+            </div>
           </article>
         ))}
       </div>

@@ -191,9 +191,34 @@ describe("MakeTable", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("the actions column is hidden entirely without update and delete permission", () => {
+  // M04-02 Step 2 §3.5: the "Thao tác" column always exists now — the
+  // "Dòng xe" drill-down is navigation (vehicles.view is enough), so it
+  // renders even when neither Sửa nor Xóa does.
+  it("the actions column stays for the drill-down without update/delete permission", () => {
     renderTable({ canUpdate: false, canDelete: false });
-    expect(screen.queryByText("Thao tác")).not.toBeInTheDocument();
+    expect(screen.getByText("Thao tác")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Sửa" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Xóa" }),
+    ).not.toBeInTheDocument();
+    expect(screen.getAllByTestId("make-models-link")).toHaveLength(4);
+  });
+
+  it("M04-02 Step 2 §3.5: every row links to its models with makeId + URL-encoded makeName hint", () => {
+    renderTable();
+    const links = screen.getAllByTestId("make-models-link");
+    // Desktop table + mobile card each render the link once per row.
+    expect(links).toHaveLength(4);
+    expect(links[0]).toHaveAttribute(
+      "href",
+      "/vehicles/models?makeId=bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb&makeName=Toyota",
+    );
+    expect(links[1]).toHaveAttribute(
+      "href",
+      "/vehicles/models?makeId=cccccccc-cccc-4ccc-8ccc-cccccccccccc&makeName=H%C3%A3ng%20%E1%BA%A9n",
+    );
   });
 
   it("edit and delete buttons call their handlers with the row", async () => {
