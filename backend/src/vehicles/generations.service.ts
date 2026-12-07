@@ -135,26 +135,36 @@ export class GenerationsService {
    *  24h (vehicles TTL).
    *
    *  NOTE — scoped slug (schema: @@unique([makeId, slug])): the
-   *  model lookup is findFirst ordered by id ASC (same as
-   *  ModelsService.getPublicModelBySlug).
+   *  same slug can exist under two makes.
    *
    *  FIX-1C-01 (Q-1C-03) — same rule as the model detail: the
    *  lookup NO LONGER silently picks the smallest-id row. The
-   *  candidate set is the VISIBLE models with this slug: 0 → 404,
+   *  candidate set is the PUBLIC models with this slug: 0 → 404,
    *  exactly 1 → list its generations, more than 1 → 409
    *  SLUG_AMBIGUOUS (use the full page address
-   *  /vehicles/{makeSlug}/{modelSlug}). The make-visibility check
-   *  below stays (a visible model under a hidden make is still a
-   *  404, same as before). */
+   *  /vehicles/{makeSlug}/{modelSlug}).
+   *
+   *  FIX-1C-02 — the candidate set is IDENTICAL to
+   *  ModelsService.getPublicModelBySlug: a model is a public
+   *  candidate only when BOTH the model and its make are visible.
+   *  The make visibility is selected together with the model rows
+   *  (no separate make lookup); a visible model under a hidden
+   *  make is not a candidate, so it can neither make the address
+   *  ambiguous nor be listed. */
   async listPublicGenerationsOfModel(
     modelSlug: string,
   ): Promise<VehicleGenerationResponse[]> {
     const models = await this.prisma.vehicleModel.findMany({
       where: { slug: modelSlug },
       orderBy: { id: "asc" },
-      select: { id: true, isVisible: true, makeId: true },
+      select: {
+        id: true,
+        isVisible: true,
+        makeId: true,
+        make: { select: { isVisible: true } },
+      },
     });
-    const visible = models.filter((row) => row.isVisible);
+    const visible = models.filter((row) => row.isVisible && row.make.isVisible);
     if (visible.length === 0) {
       throw VehiclesException.notFound();
     }
@@ -162,13 +172,6 @@ export class GenerationsService {
       throw VehiclesException.slugAmbiguous();
     }
     const model = visible[0];
-    const make = await this.prisma.vehicleMake.findUnique({
-      where: { id: model.makeId },
-      select: { isVisible: true },
-    });
-    if (make === null || !make.isVisible) {
-      throw VehiclesException.notFound();
-    }
     return this.cache.remember<VehicleGenerationResponse[]>(
       buildCacheKey("vehicles", "public-generations", modelSlug),
       resolveCacheTtl("vehicles"),

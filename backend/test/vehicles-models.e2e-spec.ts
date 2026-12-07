@@ -1126,6 +1126,64 @@ describe("Vehicle Models/Generations/Variants (e2e)", () => {
     });
   });
 
+  // ------------------------------------------------------------ FIX-1C-02 public candidate set (Q-1C-03)
+
+  describe("public candidate set consistency (FIX-1C-02, Q-1C-03)", () => {
+    const CAND_SLUG = "e2e-cand-vios";
+
+    it("visible model under a hidden make is not a candidate — detail and generations agree (200)", async () => {
+      const visibleMake = await makeMake({ slug: "e2e-cand-a" });
+      const hiddenMake = await makeMake({
+        slug: "e2e-cand-b",
+        isVisible: false,
+      });
+      const visibleModel = await makeModel(visibleMake.id, {
+        name: "E2E Vios A",
+        slug: CAND_SLUG,
+      });
+      const hiddenMakeModel = await makeModel(hiddenMake.id, {
+        name: "E2E Vios B",
+        slug: CAND_SLUG,
+      });
+      const genA = await makeGeneration(visibleModel.id, {
+        name: "E2E Gen A",
+        slug: freshSlug("e2e-gen-a"),
+        yearFrom: 2020,
+      });
+      await makeGeneration(hiddenMakeModel.id, {
+        name: "E2E Gen B",
+        slug: freshSlug("e2e-gen-b"),
+        yearFrom: 2021,
+      });
+      // Detail returns the visible-make model (no 409 — the
+      // hidden-make model is not a public candidate).
+      const detail = await req("get", `/vehicles/models/${CAND_SLUG}`);
+      expect(detail.status).toBe(200);
+      expect(detail.body.data.id).toBe(visibleModel.id);
+      // Generations list agrees: same candidate set, same model.
+      const gens = await req(
+        "get",
+        `/vehicles/models/${CAND_SLUG}/generations`,
+      );
+      expect(gens.status).toBe(200);
+      expect(gens.body.data.map((g: any) => g.id)).toEqual([genA.id]);
+    });
+
+    it("no public candidate — visible model under a hidden make only -> detail and generations both 404", async () => {
+      const hiddenMake = await makeMake({
+        slug: "e2e-cand-c",
+        isVisible: false,
+      });
+      await makeModel(hiddenMake.id, { slug: CAND_SLUG });
+      expect((await req("get", `/vehicles/models/${CAND_SLUG}`)).status).toBe(
+        404,
+      );
+      expect(
+        (await req("get", `/vehicles/models/${CAND_SLUG}/generations`)).status,
+      ).toBe(404);
+    });
+  });
+
   // ------------------------------------------------------------ M2-09 DELETE matrix (models)
 
   describe("DELETE RESTRICT matrix — models (M2-09)", () => {

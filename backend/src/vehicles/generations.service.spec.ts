@@ -111,6 +111,7 @@ describe("GenerationsService (unit)", () => {
             id: MODEL_ID,
             isVisible: true,
             makeId: "22222222-2222-4222-8222-222222222222",
+            make: { isVisible: true },
           },
         ]),
         findUnique: jest.fn().mockResolvedValue({ id: MODEL_ID }),
@@ -179,6 +180,7 @@ describe("GenerationsService (unit)", () => {
           id: MODEL_ID,
           isVisible: false,
           makeId: "22222222-2222-4222-8222-222222222222",
+          make: { isVisible: true },
         },
       ]);
       await expectVehiclesError(
@@ -191,14 +193,17 @@ describe("GenerationsService (unit)", () => {
           id: MODEL_ID,
           isVisible: true,
           makeId: "22222222-2222-4222-8222-222222222222",
+          make: { isVisible: false },
         },
       ]);
-      prisma.vehicleMake.findUnique.mockResolvedValue({ isVisible: false });
       await expectVehiclesError(
         service.listPublicGenerationsOfModel("vios"),
         404,
         "VEHICLE_NOT_FOUND",
       );
+      // FIX-1C-02: no separate make lookup anymore — the make
+      // visibility is selected together with the model rows.
+      expect(prisma.vehicleMake.findUnique).not.toHaveBeenCalled();
     });
 
     it("409s SLUG_AMBIGUOUS when the slug matches two visible models (FIX-1C-01, Q-1C-03)", async () => {
@@ -207,11 +212,13 @@ describe("GenerationsService (unit)", () => {
           id: MODEL_ID,
           isVisible: true,
           makeId: "22222222-2222-4222-8222-222222222222",
+          make: { isVisible: true },
         },
         {
           id: "33333333-3333-4333-8333-333333333333",
           isVisible: true,
           makeId: "44444444-4444-4444-8444-444444444444",
+          make: { isVisible: true },
         },
       ]);
       await expectVehiclesError(
@@ -227,16 +234,42 @@ describe("GenerationsService (unit)", () => {
           id: MODEL_ID,
           isVisible: true,
           makeId: "22222222-2222-4222-8222-222222222222",
+          make: { isVisible: true },
         },
         {
           id: "33333333-3333-4333-8333-333333333333",
           isVisible: false,
           makeId: "44444444-4444-4444-8444-444444444444",
+          make: { isVisible: true },
         },
       ]);
       const rows = await service.listPublicGenerationsOfModel("vios");
       expect(rows).toHaveLength(1);
       expect(rows[0].modelId).toBe(MODEL_ID);
+    });
+
+    it("lists the visible-make model's generations when the same slug exists on a visible model under a hidden make (FIX-1C-02)", async () => {
+      prisma.vehicleModel.findMany.mockResolvedValue([
+        {
+          id: MODEL_ID,
+          isVisible: true,
+          makeId: "22222222-2222-4222-8222-222222222222",
+          make: { isVisible: true },
+        },
+        {
+          id: "33333333-3333-4333-8333-333333333333",
+          isVisible: true,
+          makeId: "44444444-4444-4444-8444-444444444444",
+          make: { isVisible: false },
+        },
+      ]);
+      const rows = await service.listPublicGenerationsOfModel("vios");
+      expect(rows).toHaveLength(1);
+      expect(rows[0].modelId).toBe(MODEL_ID);
+      // The hidden-make model is not a public candidate (same
+      // candidate set as getPublicModelBySlug) — no 409, and no
+      // separate make lookup is made anymore.
+      expect(prisma.vehicleMake.findUnique).not.toHaveBeenCalled();
     });
   });
 
