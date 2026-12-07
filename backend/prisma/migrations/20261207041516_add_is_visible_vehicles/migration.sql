@@ -1,7 +1,7 @@
 -- M04-02 Step 1d (Q-02(a) ĐÃ QUYẾT): thêm is_visible cho 3 bảng vehicles.
 -- CHỈ 3 câu ADD COLUMN này. Prisma migrate dev --create-only đã sinh thêm:
 --   (1) DROP INDEX "vehicle_applications_unique_config" và
---   (2) ALTER ... "updated_at" DROP DEFAULT trên 15 bảng,
+--   (2) ALTER ... "updated_at" DROP DEFAULT trên 13 bảng,
 -- nhưng cả hai đều là drift CÓ SẴN giữa schema.prisma và các migration cũ,
 -- KHÔNG thuộc phạm vi Step 1d, và áp dụng chúng sẽ phá dữ liệu/hành vi:
 --   (1) index unique (model_id, generation_id, variant_id, year) NULLS NOT DISTINCT
