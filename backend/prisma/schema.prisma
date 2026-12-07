@@ -266,6 +266,7 @@ model VehicleModel {
   make      VehicleMake @relation(fields: [makeId], references: [id], onDelete: Restrict, onUpdate: Cascade)
   name      String   @db.VarChar(255)
   slug      String   @db.VarChar(255)
+  isVisible Boolean  @default(true) @map("is_visible")
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz
 
@@ -282,6 +283,7 @@ model VehicleGeneration {
   model     VehicleModel @relation(fields: [modelId], references: [id], onDelete: Restrict, onUpdate: Cascade)
   name      String   @db.VarChar(255)
   slug      String   @db.VarChar(255)
+  isVisible Boolean  @default(true) @map("is_visible")
   yearFrom  Int      @map("year_from") @db.SmallInt
   yearTo    Int?     @map("year_to") @db.SmallInt
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
@@ -301,6 +303,7 @@ model VehicleVariant {
   generation   VehicleGeneration @relation(fields: [generationId], references: [id], onDelete: Restrict, onUpdate: Cascade)
   name         String   @db.VarChar(255)
   slug         String   @db.VarChar(255)
+  isVisible    Boolean  @default(true) @map("is_visible")
   note         String?  @db.Text
   createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz
   updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz
