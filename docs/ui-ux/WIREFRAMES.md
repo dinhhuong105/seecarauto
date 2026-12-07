@@ -204,7 +204,7 @@
 
 **Trạng thái:** hãng/dòng/đời chưa có trong hệ thống → thông báo rõ + gợi ý liên hệ (PRD 6.1); xe chưa có fitment → thông báo rõ, không hiển thị danh sách trống.
 
-**Ghi chú PD-06 (PENDING):** bộ chọn đời xe hiển thị theo dữ liệu có; lọc theo thế hệ/phiên bản chỉ áp dụng khi dữ liệu có và được chốt. Không tự chốt quy tắc năm/đời.
+**Ghi chú PD-01 (vẫn pending; PD-06 đã quyết 26/11/2026):** bộ chọn đời xe hiển thị theo dữ liệu có; lọc theo thế hệ/phiên bản chỉ áp dụng khi dữ liệu có và được chốt (mức chi tiết tối thiểu của fitment là PD-01, `M01-02.md:169`, chưa chốt). PD-06 (chi tiết năm 1900–2100, P0 chỉ lưu năm) đã quyết 26/11/2026. Ghi chú này trước đây gán nhầm cho PD-06 — sửa ở M04-02 Pha 0 (FIX-06 Rev 03). Không tự chốt quy tắc năm/đời.
 
 **API:** `GET /vehicles/makes`, `GET /vehicles/makes/{slug}`, `GET /vehicles/makes/{slug}/models`, `GET /vehicles/models/{slug}/generations`, `GET /vehicles/{makeSlug}/{modelSlug}`, `GET /vehicle-applications/{applicationId}/products`.
 
