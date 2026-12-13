@@ -196,7 +196,7 @@ Tất cả nằm ở cuối `20261126152122_init/migration.sql`, sau phần SQL 
 | `product_identifiers_mpn_unique` | `UNIQUE (identifier_type, normalized_value, issuing_brand_id) WHERE identifier_type = 'MANUFACTURER_PART_NUMBER'` | ERD §6 I-09 — MPN unique theo từng issuer |
 | `product_identifiers_one_primary` | `UNIQUE (product_id, identifier_type) WHERE is_primary` | ERD §4.4 — một primary identifier cho mỗi product + type |
 | `product_images_one_primary` | `UNIQUE (product_id) WHERE is_primary` | ERD §4.6 — một ảnh chính cho mỗi product |
-| `vehicle_applications_unique_config` | `UNIQUE (model_id, generation_id, variant_id, year) NULLS NOT DISTINCT` | ERD §4.12, §6 I-18 — PostgreSQL 15+. Hai application `(model, NULL, NULL, NULL)` giống nhau bị coi là trùng (NULL được coi là bằng nhau). |
+| `vehicle_applications_unique_config` | `UNIQUE (make_id, model_id, generation_id, variant_id, year) NULLS NOT DISTINCT` | ERD §4.12, §6 I-18 — PostgreSQL 15+; 5 cột từ M04-04 U2 (migration 20261210060752, giữ tên index). Hai application `(make, model, NULL, NULL, NULL)` giống nhau bị coi là trùng (NULL được coi là bằng nhau). |
 | `products_active_idx` | `INDEX (id) WHERE deleted_at IS NULL` | ERD §6 I-06 — partial index cho sản phẩm chưa bị soft-delete |
 
 ### 5.4 Indexes I-01 → I-26 (ERD §6)

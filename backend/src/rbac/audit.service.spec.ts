@@ -47,7 +47,7 @@ describe("recordRbacAudit", () => {
     });
   });
 
-  it("accepts all 30 catalog actions with the matching entityType (7 RBAC + 3 product + 2 identifier + 6 category/brand + 3 make + 9 model/generation/variant, M03-02 GAP-08 + M03-03 GAP-11 + M04-01 Q-05 + M04-02 Q-04(a))", async () => {
+  it("accepts all 34 catalog actions with the matching entityType (7 RBAC + 3 product + 2 identifier + 6 category/brand + 3 make + 9 model/generation/variant + 4 application, M03-02 GAP-08 + M03-03 GAP-11 + M04-01 Q-05 + M04-02 Q-04(a) + M04-04 Step 3)", async () => {
     const tx = makeTx();
     for (const action of RBAC_AUDIT_ACTIONS) {
       const entityType = action.startsWith("role.")
@@ -62,12 +62,13 @@ describe("recordRbacAudit", () => {
                 ? "MAKE"
                 : action.startsWith("model.") ||
                     action.startsWith("generation.") ||
-                    action.startsWith("variant.")
+                    action.startsWith("variant.") ||
+                    action.startsWith("application.")
                   ? "VEHICLE"
                   : "USER";
       await recordRbacAudit(tx, baseInput({ action, entityType }));
     }
-    expect(tx.auditLog.create).toHaveBeenCalledTimes(30);
+    expect(tx.auditLog.create).toHaveBeenCalledTimes(34);
   });
 
   it("rejects a category.* action with entityType PRODUCT", async () => {

@@ -70,6 +70,12 @@ export const RBAC_AUDIT_ACTIONS = [
   "variant.created",
   "variant.updated",
   "variant.deleted",
+  // M04-04 Step 3 (D-08): vehicle-application actions, shared
+  // entityType VEHICLE.
+  "application.created",
+  "application.general_created",
+  "application.updated",
+  "application.deleted",
 ] as const;
 
 export type RbacAuditAction = (typeof RBAC_AUDIT_ACTIONS)[number];
@@ -170,7 +176,8 @@ export async function recordRbacAudit(
             ? "MAKE"
             : input.action.startsWith("model.") ||
                 input.action.startsWith("generation.") ||
-                input.action.startsWith("variant.")
+                input.action.startsWith("variant.") ||
+                input.action.startsWith("application.")
               ? "VEHICLE"
               : "USER";
   if (input.entityType !== expectedEntityType) {

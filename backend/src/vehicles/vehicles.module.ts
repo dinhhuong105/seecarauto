@@ -21,6 +21,11 @@ import {
   VariantsController,
 } from "./variants.controller";
 import { VariantsService } from "./variants.service";
+import {
+  AdminApplicationsController,
+  ApplicationsController,
+} from "./applications.controller";
+import { ApplicationsService } from "./applications.service";
 
 // VehiclesModule (M04-01 Step 1c, Q-09 = A; M04-02 Step 1c adds
 // models/generations/variants) — the Vehicles resource group under
@@ -49,9 +54,25 @@ import { VariantsService } from "./variants.service";
     GenerationsController,
     AdminVariantsController,
     VariantsController,
+    // M04-04 Step 3: applications BEFORE VehiclePageController
+    // (R-04 literal segment).
+    AdminApplicationsController,
+    ApplicationsController,
     VehiclePageController,
   ],
-  providers: [MakesService, ModelsService, GenerationsService, VariantsService],
-  exports: [MakesService, ModelsService, GenerationsService, VariantsService],
+  providers: [
+    MakesService,
+    ModelsService,
+    GenerationsService,
+    VariantsService,
+    ApplicationsService,
+  ],
+  exports: [
+    MakesService,
+    ModelsService,
+    GenerationsService,
+    VariantsService,
+    ApplicationsService,
+  ],
 })
 export class VehiclesModule {}

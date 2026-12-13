@@ -12,7 +12,11 @@
 //     failed_login_attempts >= 0).
 //   - Partial unique indexes (MPN per issuer; one primary identifier per product+type;
 //     one primary image per product; products.deleted_at partial index).
-//   - UNIQUE NULLS NOT DISTINCT (model_id, generation_id, variant_id, year) on vehicle_applications.
+//   - UNIQUE NULLS NOT DISTINCT (make_id, model_id, generation_id, variant_id, year)
+//     on vehicle_applications — U2 (PD-04, M04-04 Step 2), migration
+//     20261210060752_m0404_vehicle_applications_unique. Prisma 6.19.3 cannot express
+//     NULLS NOT DISTINCT — do NOT add @@unique here (it would generate a plain unique
+//     with wrong semantics and new drift); the constraint lives in migration SQL only.
 // See docs/database/PRISMA_MAPPING.md for the full list with names + the verification tests.
 // updated_at is maintained by Prisma Client (@updatedAt), not by a DB trigger (ERD §12 note 5).
 

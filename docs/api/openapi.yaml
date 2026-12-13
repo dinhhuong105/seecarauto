@@ -104,7 +104,7 @@ components:
             $ref: '#/components/schemas/ErrorDetail'
         retryAfter:
           type: integer
-          description: Số giây cần chờ (chỉ cho 423 ACCOUNT_LOCKED và 429 RATE_LIMITED)
+          description: Số giây cần chờ (423 ACCOUNT_LOCKED chỉ trong body; 429 RATE_LIMITED và 503 kèm header Retry-After)
         suggestedSlug:
           type: string
           description: Slug gợi ý khi SLUG_DUPLICATE (chỉ có khi slug gửi tường minh bị trùng — M03-02 GAP-03 A)
@@ -373,6 +373,72 @@ components:
           type: [integer, "null"]
           minimum: 1900
           maximum: 2100
+    VehicleApplication:
+      type: object
+      description: Cấu hình xe (list item phẳng). General có generationId/variantId/year = null.
+      required: [id, makeId, makeName, makeSlug, modelId, modelName, modelSlug, generationId, generationName, variantId, variantName, year, createdAt, updatedAt]
+      properties:
+        id: { type: string, format: uuid }
+        makeId: { type: string, format: uuid }
+        makeName: { type: string, example: Toyota }
+        makeSlug: { type: string, example: toyota }
+        modelId: { type: string, format: uuid }
+        modelName: { type: string, example: Vios }
+        modelSlug: { type: string, example: vios }
+        generationId: { type: [string, "null"], format: uuid }
+        generationName: { type: [string, "null"] }
+        variantId: { type: [string, "null"], format: uuid }
+        variantName: { type: [string, "null"] }
+        year: { type: [integer, "null"], minimum: 1900, maximum: 2100 }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    VehicleApplicationDetail:
+      type: object
+      description: Chi tiết cấu hình xe = VehicleApplication + counts liên kết (đếm mọi bản ghi vật lý, kể cả của sản phẩm đã soft-delete).
+      required: [id, makeId, makeName, makeSlug, modelId, modelName, modelSlug, generationId, generationName, variantId, variantName, year, createdAt, updatedAt, fitmentCount, fitmentChangeLogCount]
+      properties:
+        id: { type: string, format: uuid }
+        makeId: { type: string, format: uuid }
+        makeName: { type: string, example: Toyota }
+        makeSlug: { type: string, example: toyota }
+        modelId: { type: string, format: uuid }
+        modelName: { type: string, example: Vios }
+        modelSlug: { type: string, example: vios }
+        generationId: { type: [string, "null"], format: uuid }
+        generationName: { type: [string, "null"] }
+        variantId: { type: [string, "null"], format: uuid }
+        variantName: { type: [string, "null"] }
+        year: { type: [integer, "null"], minimum: 1900, maximum: 2100 }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        fitmentCount: { type: integer, minimum: 0, description: Số bản ghi product_vehicle_fitments liên kết }
+        fitmentChangeLogCount: { type: integer, minimum: 0, description: Số bản ghi fitment_change_logs liên kết }
+    CreateVehicleApplicationRequest:
+      type: object
+      description: Tạo Fitment theo năm. generationId/variantId absent hoặc null = không liên kết.
+      required: [makeId, modelId, year]
+      properties:
+        makeId: { type: string, format: uuid }
+        modelId: { type: string, format: uuid }
+        generationId: { type: [string, "null"], format: uuid }
+        variantId: { type: [string, "null"], format: uuid }
+        year: { type: integer, minimum: 1900, maximum: 2100 }
+    CreateGeneralVehicleApplicationRequest:
+      type: object
+      description: Tạo General chung hãng + dòng. Chỉ gửi makeId + modelId; generationId/variantId/year phải absent hoặc null.
+      required: [makeId, modelId]
+      properties:
+        makeId: { type: string, format: uuid }
+        modelId: { type: string, format: uuid }
+    UpdateVehicleApplicationRequest:
+      type: object
+      description: "Cập nhật một phần, chỉ gửi field thay đổi; body rỗng {} → 400. generationId/variantId=null xóa liên kết (xóa generation kéo theo variant). year=null không hợp lệ: Fitment không được xóa year, General không được thêm year (không chuyển loại)."
+      properties:
+        makeId: { type: string, format: uuid }
+        modelId: { type: string, format: uuid }
+        generationId: { type: [string, "null"], format: uuid }
+        variantId: { type: [string, "null"], format: uuid }
+        year: { type: integer, minimum: 1900, maximum: 2100 }
     Fitment:
       type: object
       required: [id, productId, vehicleApplicationId]
@@ -2813,6 +2879,455 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
 
+  /admin/vehicles/applications:
+    get:
+      operationId: listAdminVehicleApplications
+      tags: [Vehicles]
+      summary: Danh sách cấu hình xe (admin)
+      description: "Flat list cấu hình xe (Fitment theo năm + General year=null). Lọc makeId/modelId/generationId/variantId/year; phân trang page/limit (mặc định 1/20, limit tối đa 100); sắp xếp tên hãng → tên dòng → year tăng dần (NULL cuối) → createdAt → id ASC. Không có tham số q, không lọc riêng General/Fitment."
+      x-required-permission: vehicles.view
+      security: [{ AdminAuth: [] }]
+      parameters:
+        - name: makeId
+          in: query
+          schema: { type: string, format: uuid }
+        - name: modelId
+          in: query
+          schema: { type: string, format: uuid }
+        - name: generationId
+          in: query
+          schema: { type: string, format: uuid }
+        - name: variantId
+          in: query
+          schema: { type: string, format: uuid }
+        - name: year
+          in: query
+          schema: { type: integer, minimum: 1900, maximum: 2100 }
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/LimitParam'
+      responses:
+        '200':
+          description: Danh sách cấu hình xe + meta phân trang
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/VehicleApplication' }
+                  meta: { $ref: '#/components/schemas/PaginationMeta' }
+        '400':
+          description: Input không hợp lệ (VALIDATION_ERROR kèm details theo field)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '401':
+          description: Chưa đăng nhập (UNAUTHENTICATED)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '403':
+          description: Không có quyền vehicles.view (FORBIDDEN)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '429':
+          description: Vượt rate limit admin 300 lần/phút (RATE_LIMITED, kèm header Retry-After)
+          headers:
+            Retry-After:
+              description: Số giây nên chờ trước khi thử lại
+              schema: { type: string, example: "60" }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '503':
+          description: Không xác minh được quyền / lỗi tạm thời (SERVICE_UNAVAILABLE, kèm header Retry-After)
+          headers:
+            Retry-After:
+              description: Số giây nên chờ trước khi thử lại (mặc định 5)
+              schema: { type: string, example: "5" }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+  /vehicles/applications:
+    get:
+      operationId: listVehicleApplications
+      tags: [Vehicles]
+      summary: Danh sách cấu hình xe (public)
+      description: "Flat list cấu hình xe (Fitment theo năm + General year=null), cùng bộ lọc/phân trang/sắp xếp như admin list. Kết quả được cache module vehicles TTL 86400 giây và invalidate sau mutation commit; dữ liệu có thể cũ trong giới hạn cache nếu invalidate thất bại."
+      x-required-permission: null
+      security: []
+      parameters:
+        - name: makeId
+          in: query
+          schema: { type: string, format: uuid }
+        - name: modelId
+          in: query
+          schema: { type: string, format: uuid }
+        - name: generationId
+          in: query
+          schema: { type: string, format: uuid }
+        - name: variantId
+          in: query
+          schema: { type: string, format: uuid }
+        - name: year
+          in: query
+          schema: { type: integer, minimum: 1900, maximum: 2100 }
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/LimitParam'
+      responses:
+        '200':
+          description: Danh sách cấu hình xe + meta phân trang
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/VehicleApplication' }
+                  meta: { $ref: '#/components/schemas/PaginationMeta' }
+        '400':
+          description: Input không hợp lệ (VALIDATION_ERROR kèm details theo field)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '429':
+          description: Vượt rate limit public 100 lần/phút/IP (RATE_LIMITED, kèm header Retry-After)
+          headers:
+            Retry-After:
+              description: Số giây nên chờ trước khi thử lại
+              schema: { type: string, example: "60" }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '503':
+          description: Dependency tạm thời không khả dụng (SERVICE_UNAVAILABLE, kèm header Retry-After)
+          headers:
+            Retry-After:
+              description: Số giây nên chờ trước khi thử lại (mặc định 5)
+              schema: { type: string, example: "5" }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+    post:
+      operationId: createVehicleApplication
+      tags: [Vehicles]
+      summary: Tạo cấu hình xe theo năm — Fitment (admin)
+      description: "Bắt buộc makeId + modelId + year; generationId/variantId tùy chọn (absent hoặc null = không liên kết). Year phải thuộc khoảng sản xuất của generation khi có generation (yearTo=null = còn sản xuất, không giới hạn trên). Trùng bộ 5 cột (make, model, generation, variant, year) theo UNIQUE NULLS NOT DISTINCT → 409 APPLICATION_DUPLICATE (chỉ mã + message, không trả bản ghi trùng)."
+      x-required-permission: vehicles.create
+      security: [{ AdminAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateVehicleApplicationRequest' }
+      responses:
+        '201':
+          description: Cấu hình xe đã tạo (kèm counts = 0)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/VehicleApplicationDetail' }
+        '400':
+          description: Input không hợp lệ — gồm parent không tồn tại (details code PARENT_NOT_FOUND theo field), year ngoài khoảng generation, variant không thuộc generation/model
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '401':
+          description: Chưa đăng nhập (UNAUTHENTICATED)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '403':
+          description: Không có quyền vehicles.create (FORBIDDEN)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '409':
+          description: Cấu hình xe đã tồn tại (APPLICATION_DUPLICATE) hoặc thông tin cha thay đổi trong lúc xử lý (APPLICATION_PARENT_CHANGED)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '415':
+          description: Content-Type không phải application/json (UNSUPPORTED_MEDIA_TYPE)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '429':
+          description: Vượt rate limit admin 300 lần/phút (RATE_LIMITED, kèm header Retry-After)
+          headers:
+            Retry-After:
+              description: Số giây nên chờ trước khi thử lại
+              schema: { type: string, example: "60" }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '503':
+          description: Xung đột khóa/giao dịch cơ sở dữ liệu hoặc lỗi tạm thời (DATABASE_DEADLOCK / DATABASE_LOCK_TIMEOUT / DATABASE_SERIALIZATION / SERVICE_UNAVAILABLE, kèm header Retry-After)
+          headers:
+            Retry-After:
+              description: Số giây nên chờ trước khi thử lại (mặc định 5)
+              schema: { type: string, example: "5" }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+  /vehicles/applications/general:
+    post:
+      operationId: createGeneralVehicleApplication
+      tags: [Vehicles]
+      summary: Tạo cấu hình xe chung hãng + dòng — General (admin)
+      description: "Chỉ makeId + modelId; generationId/variantId/year phải absent hoặc null (gửi giá trị → 400). Bản ghi General có year=null, generationId=null, variantId=null và tồn tại song song với các Fitment theo năm của cùng hãng + dòng. Trùng General đã có → 409 APPLICATION_DUPLICATE."
+      x-required-permission: vehicles.create
+      security: [{ AdminAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateGeneralVehicleApplicationRequest' }
+      responses:
+        '201':
+          description: Cấu hình xe chung đã tạo (kèm counts = 0)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/VehicleApplicationDetail' }
+        '400':
+          description: Input không hợp lệ — gồm parent không tồn tại (PARENT_NOT_FOUND) hoặc gửi generationId/variantId/year có giá trị
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '401':
+          description: Chưa đăng nhập (UNAUTHENTICATED)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '403':
+          description: Không có quyền vehicles.create (FORBIDDEN)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '409':
+          description: Cấu hình xe chung đã tồn tại (APPLICATION_DUPLICATE) hoặc thông tin cha thay đổi trong lúc xử lý (APPLICATION_PARENT_CHANGED)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '415':
+          description: Content-Type không phải application/json (UNSUPPORTED_MEDIA_TYPE)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '429':
+          description: Vượt rate limit admin 300 lần/phút (RATE_LIMITED, kèm header Retry-After)
+          headers:
+            Retry-After:
+              description: Số giây nên chờ trước khi thử lại
+              schema: { type: string, example: "60" }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '503':
+          description: Xung đột khóa/giao dịch cơ sở dữ liệu hoặc lỗi tạm thời (DATABASE_DEADLOCK / DATABASE_LOCK_TIMEOUT / DATABASE_SERIALIZATION / SERVICE_UNAVAILABLE, kèm header Retry-After)
+          headers:
+            Retry-After:
+              description: Số giây nên chờ trước khi thử lại (mặc định 5)
+              schema: { type: string, example: "5" }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+  /vehicles/applications/{id}:
+    get:
+      operationId: getVehicleApplication
+      tags: [Vehicles]
+      summary: Chi tiết cấu hình xe (public)
+      description: "Chi tiết một cấu hình xe kèm fitmentCount + fitmentChangeLogCount (đếm mọi bản ghi vật lý, kể cả của sản phẩm đã soft-delete). Kết quả cache TTL 86400 giây nên counts có thể cũ; counts trong response 409 khi DELETE mới là thẩm quyền cuối."
+      x-required-permission: null
+      security: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Chi tiết cấu hình xe
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/VehicleApplicationDetail' }
+        '400':
+          description: id không phải UUID (VALIDATION_ERROR, details field id code INVALID_FORMAT)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404':
+          description: Không tìm thấy cấu hình xe (VEHICLE_NOT_FOUND)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '429':
+          description: Vượt rate limit public 100 lần/phút/IP (RATE_LIMITED, kèm header Retry-After)
+          headers:
+            Retry-After:
+              description: Số giây nên chờ trước khi thử lại
+              schema: { type: string, example: "60" }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '503':
+          description: Dependency tạm thời không khả dụng (SERVICE_UNAVAILABLE, kèm header Retry-After)
+          headers:
+            Retry-After:
+              description: Số giây nên chờ trước khi thử lại (mặc định 5)
+              schema: { type: string, example: "5" }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+    patch:
+      operationId: updateVehicleApplication
+      tags: [Vehicles]
+      summary: Cập nhật cấu hình xe (admin)
+      description: "Mọi field tùy chọn, chỉ gửi field thay đổi; body rỗng {} → 400. Không chuyển đổi General ↔ Fitment: General giữ year=null (chỉ sửa makeId/modelId), Fitment được đổi year nhưng không được xóa year (year=null → 400). generationId/variantId=null nghĩa là xóa liên kết; xóa generation kéo theo xóa variant. Muốn đổi loại phải xóa rồi tạo mới."
+      x-required-permission: vehicles.update
+      security: [{ AdminAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateVehicleApplicationRequest' }
+      responses:
+        '200':
+          description: Cấu hình xe sau cập nhật (kèm counts)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/VehicleApplicationDetail' }
+        '400':
+          description: Input không hợp lệ — gồm body rỗng, year=null trên Fitment, parent không tồn tại (PARENT_NOT_FOUND), year ngoài khoảng generation
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '401':
+          description: Chưa đăng nhập (UNAUTHENTICATED)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '403':
+          description: Không có quyền vehicles.update (FORBIDDEN)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404':
+          description: Không tìm thấy cấu hình xe (VEHICLE_NOT_FOUND)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '409':
+          description: Trùng cấu hình xe khác (APPLICATION_DUPLICATE) hoặc thông tin cha thay đổi trong lúc xử lý (APPLICATION_PARENT_CHANGED)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '415':
+          description: Content-Type không phải application/json (UNSUPPORTED_MEDIA_TYPE)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '429':
+          description: Vượt rate limit admin 300 lần/phút (RATE_LIMITED, kèm header Retry-After)
+          headers:
+            Retry-After:
+              description: Số giây nên chờ trước khi thử lại
+              schema: { type: string, example: "60" }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '503':
+          description: Xung đột khóa/giao dịch cơ sở dữ liệu hoặc lỗi tạm thời (DATABASE_DEADLOCK / DATABASE_LOCK_TIMEOUT / DATABASE_SERIALIZATION / SERVICE_UNAVAILABLE, kèm header Retry-After)
+          headers:
+            Retry-After:
+              description: Số giây nên chờ trước khi thử lại (mặc định 5)
+              schema: { type: string, example: "5" }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+    delete:
+      operationId: deleteVehicleApplication
+      tags: [Vehicles]
+      summary: Xóa cấu hình xe (admin)
+      description: "Hard-delete, không khôi phục được. Nếu còn phụ tùng tương thích (product_vehicle_fitments) hoặc nhật ký thay đổi (fitment_change_logs) liên kết → 409 VEHICLE_HAS_CHILDREN kèm details[] chỉ gồm loại count > 0 (đếm mọi bản ghi vật lý, kể cả của sản phẩm đã soft-delete); không cascade xóa dữ liệu liên quan."
+      x-required-permission: vehicles.delete
+      security: [{ AdminAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '204':
+          description: Đã xóa cấu hình xe (không có body)
+        '400':
+          description: id không phải UUID (VALIDATION_ERROR, details field id code INVALID_FORMAT)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '401':
+          description: Chưa đăng nhập (UNAUTHENTICATED)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '403':
+          description: Không có quyền vehicles.delete (FORBIDDEN)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404':
+          description: Không tìm thấy cấu hình xe (VEHICLE_NOT_FOUND)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '409':
+          description: Còn phụ tùng tương thích / nhật ký thay đổi liên quan (VEHICLE_HAS_CHILDREN kèm details[]) hoặc thông tin cha thay đổi trong lúc xử lý (APPLICATION_PARENT_CHANGED)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '429':
+          description: Vượt rate limit admin 300 lần/phút (RATE_LIMITED, kèm header Retry-After)
+          headers:
+            Retry-After:
+              description: Số giây nên chờ trước khi thử lại
+              schema: { type: string, example: "60" }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '503':
+          description: Xung đột khóa/giao dịch cơ sở dữ liệu hoặc lỗi tạm thời (DATABASE_DEADLOCK / DATABASE_LOCK_TIMEOUT / DATABASE_SERIALIZATION / SERVICE_UNAVAILABLE, kèm header Retry-After)
+          headers:
+            Retry-After:
+              description: Số giây nên chờ trước khi thử lại (mặc định 5)
+              schema: { type: string, example: "5" }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
   /vehicles/makes:
     get:
       operationId: listVehicleMakes

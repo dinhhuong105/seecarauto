@@ -110,7 +110,7 @@ Luồng đọc chính:
 - Hệ thống phân cấp đầy đủ vẫn tồn tại: `vehicle_makes` → `vehicle_models` → `vehicle_generations` (có `year_from`/`year_to`) → `vehicle_variants` (mở rộng, nullable). Nhưng **fitment không trỏ trực tiếp vào các bảng này** — fitment trỏ vào `vehicle_applications`, mỗi dòng application là một cấu hình xe cụ thể ở đúng mức chi tiết mà dữ liệu hiện có cho phép.
 - **Không có bảng `vehicle_years` riêng.** Lý do: một dòng cho mỗi năm của mỗi model (ví dụ minh họa: một dòng xe bán 24 năm = 24 dòng) không mang thêm thông tin gì ngoài khoảng năm — khoảng năm đã có trên `vehicle_generations.year_from/year_to`, còn năm cụ thể (khi import Excel chỉ có năm, chưa có generation) lưu ở `vehicle_applications.year`. Quyết định này đáp ứng FR-022 (quản lý đời xe/năm) mà không sinh bảng thừa. Trade-off: truy vấn "liệt kê các năm của model" phải tính từ khoảng năm + các application — chấp nhận được vì đó là truy vấn hiếm, và M02 có thể tạo view nếu cần.
 - **Quy tắc toàn vẹn của application (mức application — application-level validation, xem mục 7):** generation (nếu có) phải thuộc đúng model đó; variant (nếu có) phải thuộc đúng generation đó; year (nếu có) phải nằm trong khoảng năm của generation đó (khi generation đã biết); variant chỉ được có khi đã có generation. Không thể biểu diễn các quy tắc xuyên bảng này bằng CHECK đơn giản nên ghi rõ là application-level — M02 implement bằng validation trong service + ghi chú có thể dùng trigger.
-- **Chống trùng application:** UNIQUE NULLS NOT DISTINCT trên `(model_id, generation_id, variant_id, year)` — hai application giống hệt nhau về 4 thành phần là một. (PostgreSQL 15+ hỗ trợ `NULLS NOT DISTINCT`; M02 ghi chú cú pháp này trong migration.)
+- **Chống trùng application:** UNIQUE NULLS NOT DISTINCT trên `(make_id, model_id, generation_id, variant_id, year)` — 5 cột (M04-04 U2, migration 20261210060752); hai application giống hệt nhau về 5 thành phần là một. (PostgreSQL 15+ hỗ trợ `NULLS NOT DISTINCT`; M02 ghi chú cú pháp này trong migration.)
 - **Ví dụ minh họa (không phải dữ liệu thật):** cùng dòng xe "Vios" có generation 2023+ và generation cũ hơn — hai generation khác nhau tạo hai application khác nhau, fitment của phụ tùng A gắn application này không tự động đúng cho application kia. Đây chính là lỗi mà phương án A mắc phải và phương án D tránh được.
 
 ### 3.3 Brand của sản phẩm vs Manufacturer/Issuer của mã — Đề xuất: phân biệt bằng 2 cột FK riêng
@@ -348,7 +348,7 @@ Bảng này **được phép trống ở P0** — khi dữ liệu xe thật chư
 
 Ràng buộc thêm:
 
-- `UNIQUE NULLS NOT DISTINCT (model_id, generation_id, variant_id, year)` — chống hai application giống hệt nhau (PostgreSQL 15+, ghi chú cho M02).
+- `UNIQUE NULLS NOT DISTINCT (make_id, model_id, generation_id, variant_id, year)` — 5 cột (M04-04 U2), chống hai application giống hệt nhau (PostgreSQL 15+).
 - Application-level (mục 7): generation thuộc đúng model; variant thuộc đúng generation; year (nếu có) nằm trong khoảng `year_from`–`year_to` của generation (nếu generation đã biết); variant bắt buộc kèm generation.
 - **Không** có cột tên riêng — tên hiển thị của application được suy ra từ make/model/generation/variant/year ở tầng application (tránh trùng lặp dữ liệu và lệch tên).
 
@@ -489,7 +489,7 @@ Quy ước: `UQ` = unique index, `BT` = B-tree, `C` = composite. Index chỉ t�
 | I-15 | `vehicle_models(make_id, slug)` | UQ, BT | Bộ chọn xe: liệt kê dòng theo hãng (FR-024); slug unique theo hãng |
 | I-16 | `vehicle_generations(model_id)` | BT | Liệt kê thế hệ theo dòng xe (FR-024) |
 | I-17 | `vehicle_variants(generation_id)` | BT | Liệt kê phiên bản theo thế hệ |
-| I-18 | `vehicle_applications(model_id, generation_id, variant_id, year)` | UQ NULLS NOT DISTINCT, BT | Chống trùng application (mục 4.12); đồng thời phục vụ tra cứu application theo bộ chọn xe |
+| I-18 | `vehicle_applications(make_id, model_id, generation_id, variant_id, year)` | UQ NULLS NOT DISTINCT, BT | Chống trùng application (mục 4.12); đồng thời phục vụ tra cứu application theo bộ chọn xe |
 | I-19 | `vehicle_applications(make_id, model_id)` | C, BT | Lọc application theo hãng/dòng khi nhập Excel và khi duyệt xe |
 | I-20 | `product_vehicle_fitments(product_id)` | BT | Từ sản phẩm → danh sách xe tương thích (FR-028, FR-030) |
 | I-21 | `product_vehicle_fitments(vehicle_application_id)` | BT | Từ xe → danh sách phụ tùng tương thích (FR-023, FR-030) — tra cứu ngược |

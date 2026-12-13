@@ -87,6 +87,10 @@ import {
   AdminVariantsController,
   VariantsController,
 } from "../vehicles/variants.controller";
+import {
+  AdminApplicationsController,
+  ApplicationsController,
+} from "../vehicles/applications.controller";
 
 // The catalog is read from the seed file as TEXT, not imported:
 // importing backend/prisma/seed-permissions.ts from a spec under src/
@@ -225,6 +229,18 @@ const SCANNED_CONTROLLERS: readonly ScannedController[] = [
     name: "UsersController",
   },
   {
+    // M04-04 Step 3: two controllers in ONE file (applications);
+    // endpoints declared in OpenAPI at Step 5.
+    controller: AdminApplicationsController,
+    file: "vehicles/applications.controller.ts",
+    name: "AdminApplicationsController",
+  },
+  {
+    controller: ApplicationsController,
+    file: "vehicles/applications.controller.ts",
+    name: "ApplicationsController",
+  },
+  {
     // M04-02 Step 1c: two controllers in ONE file, same as makes —
     // the glob test counts distinct files (14), not entries (23).
     controller: AdminGenerationsController,
@@ -347,7 +363,7 @@ interface Classification {
 // the API root greeting and the Docker/LB health check.
 const SYSTEM_ALLOWLIST = new Set(["GET /api/v1", "GET /api/v1/health"]);
 
-// Approved public operations (brief §3.1, 35 entries, keys are
+// Approved public operations (brief §3.1, 37 entries, keys are
 // "METHOD <OpenAPI-relative path>"). OpenAPI x-required-permission: null
 // is necessary but NOT sufficient (FIX-04): a public handler must ALSO
 // be in this list, or the scan FAILs. A new public endpoint added to
@@ -371,6 +387,8 @@ const APPROVED_PUBLIC_ALLOWLIST = new Set([
   "GET /vehicles/models/{slug}/generations",
   "GET /vehicles/generations/{generationId}/variants",
   "GET /vehicles/{makeSlug}/{modelSlug}",
+  "GET /vehicles/applications",
+  "GET /vehicles/applications/{id}",
   "GET /articles",
   "GET /articles/{slug}",
   "GET /fitments",
@@ -393,7 +411,7 @@ const APPROVED_PUBLIC_ALLOWLIST = new Set([
   "POST /auth/admin/login",
   "POST /auth/admin/refresh",
 ]);
-const EXPECTED_PUBLIC_ALLOWLIST_SIZE = 35;
+const EXPECTED_PUBLIC_ALLOWLIST_SIZE = 37;
 // M04-01 Step 1c: the size STAYS 35 — the two public makes routes
 // ("GET /vehicles/makes", "GET /vehicles/makes/{slug}") were already
 // in the allowlist above (pre-listed with the other /vehicles routes
@@ -403,7 +421,10 @@ const EXPECTED_PUBLIC_ALLOWLIST_SIZE = 35;
 // generations of a model, variants of a generation, vehicle page)
 // were already in the allowlist above; a Set cannot count them
 // twice, and the five handlers are classified against the
-// pre-existing entries (a-public 15 -> 20).
+// pre-existing entries (a-public 15 -> 20). M04-04 Step 5: the two
+// public applications routes were NOT pre-listed (Step 3 shipped
+// them under a Step 3 pending allowlist, removed at Step 5 when
+// OpenAPI declared all 7 operations), so the size grows 35 -> 37.
 
 // Expected handler count (brief §2.2, counted from code):
 // App 2 + Auth 4 + Roles 6 + Catalog 1 + Users 4 + Products 7 +
@@ -417,7 +438,7 @@ const EXPECTED_PUBLIC_ALLOWLIST_SIZE = 35;
 // ModelsController/AdminModelsController/VehiclePageController +
 // GenerationsController/AdminGenerationsController +
 // VariantsController/AdminVariantsController).
-const EXPECTED_HANDLER_COUNT = 67;
+const EXPECTED_HANDLER_COUNT = 74;
 const EXPECTED_CATALOG_SIZE = 39;
 
 const METHOD_NAMES: Record<number, HttpMethod | undefined> = {
@@ -859,7 +880,7 @@ describe("guard coverage (M06-05, AC-05)", () => {
     scanController(entry.controller as unknown as ControllerClass),
   );
 
-  it("finds exactly the 14 production controller files (glob completeness)", () => {
+  it("finds exactly the 15 production controller files (glob completeness)", () => {
     const srcDir = path.resolve(__dirname, "..");
     const files = findControllerFiles(srcDir);
     // Step 3: 6 files but 7 entries — AdminProductsController and
@@ -891,7 +912,7 @@ describe("guard coverage (M06-05, AC-05)", () => {
     }
   });
 
-  it("scans exactly 67 handlers (App 2 + Auth 4 + Roles 6 + Catalog 1 + Users 4 + Products 7 + AuditLogs 1 + Categories 7 + Brands 7 + Identifiers 3 + Search 2 + Vehicles 23)", () => {
+  it("scans exactly 74 handlers (App 2 + Auth 4 + Roles 6 + Catalog 1 + Users 4 + Products 7 + AuditLogs 1 + Categories 7 + Brands 7 + Identifiers 3 + Search 2 + Vehicles 30)", () => {
     expect(handlers).toHaveLength(EXPECTED_HANDLER_COUNT);
   });
 
@@ -903,8 +924,8 @@ describe("guard coverage (M06-05, AC-05)", () => {
     const violations = results.filter((entry) => !entry.result.ok);
     expect(violations).toEqual([]);
     const groups = results.map((entry) => entry.result.group);
-    expect(groups.filter((group) => group === "b-permission")).toHaveLength(43);
-    expect(groups.filter((group) => group === "a-public")).toHaveLength(20);
+    expect(groups.filter((group) => group === "b-permission")).toHaveLength(48);
+    expect(groups.filter((group) => group === "a-public")).toHaveLength(22);
     expect(groups.filter((group) => group === "c-jwt-only")).toHaveLength(2);
     expect(groups.filter((group) => group === "system")).toHaveLength(2);
   });
@@ -991,7 +1012,7 @@ describe("guard coverage (M06-05, AC-05)", () => {
     expect(missing).toEqual([]);
   });
 
-  it("discovers exactly the 23 production @Controller classes (FIX-05/FIX-06/FIX-07/FIX-08)", () => {
+  it("discovers exactly the 25 production @Controller classes (FIX-05/FIX-06/FIX-07/FIX-08)", () => {
     const srcDir = path.resolve(__dirname, "..");
     // FIX-08: the identities compared here are derived from the SAME
     // single SCANNED_CONTROLLERS structure that feeds scanController(),

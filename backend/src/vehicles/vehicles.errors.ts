@@ -42,7 +42,14 @@ export type VehiclesErrorCode =
   | "SLUG_DUPLICATE"
   | "SLUG_AMBIGUOUS"
   | "VALIDATION_ERROR"
-  | "SERVICE_UNAVAILABLE";
+  | "SERVICE_UNAVAILABLE"
+  // M04-04 Step 3 (Plan Rev 03 §3.9): application duplicate /
+  // stale-read / database concurrency codes.
+  | "APPLICATION_DUPLICATE"
+  | "APPLICATION_PARENT_CHANGED"
+  | "DATABASE_DEADLOCK"
+  | "DATABASE_LOCK_TIMEOUT"
+  | "DATABASE_SERIALIZATION";
 
 export interface VehiclesValidationDetail {
   field: string;
@@ -69,6 +76,14 @@ export interface ModelChildrenCounts {
 export interface GenerationChildrenCounts {
   variants: number;
   applications: number;
+}
+
+/** Per-type reference counts blocking an application delete
+ *  (M04-04 Step 3, FIX-04): fitments + fitment change logs, counted
+ *  separately; F-01 every physical row counts. */
+export interface ApplicationChildrenCounts {
+  fitments: number;
+  fitmentChangeLogs: number;
 }
 
 /** Per-type reference counts blocking a variant delete. */
@@ -244,6 +259,75 @@ export class VehiclesException extends HttpException {
           },
         ],
       },
+    );
+  }
+
+  /** Application still referenced by fitments and/or change logs. */
+  static applicationHasChildren(
+    counts: ApplicationChildrenCounts,
+  ): VehiclesException {
+    return VehiclesException.hasChildren("Cấu hình xe", [
+      {
+        label: "phụ tùng tương thích",
+        field: "fitments",
+        count: counts.fitments,
+      },
+      {
+        label: "nhật ký thay đổi tương thích",
+        field: "fitmentChangeLogs",
+        count: counts.fitmentChangeLogs,
+      },
+    ]);
+  }
+
+  /**
+   * Duplicate U2 tuple (M04-04 D-09): code + Vietnamese message
+   * ONLY — never the id or any field of the existing application.
+   */
+  static applicationDuplicate(): VehiclesException {
+    return new VehiclesException(
+      409,
+      "APPLICATION_DUPLICATE",
+      "Cấu hình xe này đã tồn tại.",
+    );
+  }
+
+  /** Stale-read after the single retry (Plan Rev 03 §4.3 step 6). */
+  static applicationParentChanged(): VehiclesException {
+    return new VehiclesException(
+      409,
+      "APPLICATION_PARENT_CHANGED",
+      "Thông tin xe đã thay đổi trong lúc xử lý, vui lòng đọc lại trạng thái mới nhất rồi thử lại.",
+    );
+  }
+
+  /** Deadlock 40P01 after the single safe retry (§4.5). */
+  static databaseDeadlock(retryAfter = 5): VehiclesException {
+    return new VehiclesException(
+      503,
+      "DATABASE_DEADLOCK",
+      "Thao tác bị xung đột khóa dữ liệu (deadlock), vui lòng thử lại sau.",
+      { retryAfter },
+    );
+  }
+
+  /** Lock timeout 55P03, no retry (§4.5). */
+  static databaseLockTimeout(retryAfter = 5): VehiclesException {
+    return new VehiclesException(
+      503,
+      "DATABASE_LOCK_TIMEOUT",
+      "Thao tác chờ khóa dữ liệu quá lâu, vui lòng thử lại sau.",
+      { retryAfter },
+    );
+  }
+
+  /** Serialization failure 40001 after the single retry (§4.5). */
+  static databaseSerialization(retryAfter = 5): VehiclesException {
+    return new VehiclesException(
+      503,
+      "DATABASE_SERIALIZATION",
+      "Thao tác bị xung đột giao dịch dữ liệu, vui lòng thử lại sau.",
+      { retryAfter },
     );
   }
 

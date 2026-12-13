@@ -20,6 +20,7 @@ Sidebar cố định bên trái trên desktop; 7 nhóm, 14 mục hiển thị th
 | Catalogue | Danh mục | `/categories` | `categories.view` | Hiển thị dạng cây |
 | Catalogue | Thương hiệu | `/brands` | `brands.view` | |
 | Xe & Fitment | Hãng xe | `/vehicles` | `vehicles.view` | |
+| Xe & Fitment | Cấu hình xe | `/vehicles/applications` | `vehicles.view` | CRUD cấu hình xe Fitment/General (M04-04); thao tác tạo/sửa/xóa theo `vehicles.create/update/delete` — xem ADMIN_APPLICATIONS.md |
 | Xe & Fitment | Fitment | `/fitments` | `fitments.view` | |
 | Xe & Fitment | Lịch sử fitment | `/fitments/change-logs` | `fitments.view` | |
 | Bán hàng | Đơn hàng | `/orders` | `orders.view` | Badge: số đơn cần xử lý (PENDING) |

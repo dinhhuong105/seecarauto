@@ -164,7 +164,7 @@ Unique thêm: `UNIQUE(product_id, spec_key)`.
 | created_at | TIMESTAMPTZ | NO | — | DEFAULT now() |
 | updated_at | TIMESTAMPTZ | NO | — | DEFAULT now() |
 
-Unique thêm: `UNIQUE NULLS NOT DISTINCT (model_id, generation_id, variant_id, year)` — chống hai application giống hệt nhau.
+Unique thêm: `UNIQUE NULLS NOT DISTINCT (make_id, model_id, generation_id, variant_id, year)` — 5 cột (M04-04 U2), chống hai application giống hệt nhau.
 
 ## `product_vehicle_fitments` — Tương thích sản phẩm ↔ xe (P0)
 

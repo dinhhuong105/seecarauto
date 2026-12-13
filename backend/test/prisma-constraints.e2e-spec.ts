@@ -120,6 +120,23 @@ async function makeProduct(sku?: string) {
 
 beforeAll(async () => {
   await prisma.$connect();
+  // M04-04 Step 2 §10 safety guard (MANDATORY): verify via the ACTUAL
+  // PostgreSQL connection that this suite runs against seecarauto_test.
+  // The beforeEach TRUNCATE below runs on this same connection, so one
+  // verified check per suite run guards every destructive operation.
+  // Mismatch -> fail fast, never truncate.
+  const rows = await prisma.$queryRaw<Array<{ current_database: string }>>`
+    SELECT current_database()
+  `;
+  const db = rows[0]?.current_database;
+  console.log(
+    `[DB-GUARD] ${new Date().toISOString()} current_database=${db} (expected seecarauto_test)`,
+  );
+  if (db !== "seecarauto_test") {
+    throw new Error(
+      `STOP: e2e suite connected to "${db}", not seecarauto_test — refusing to truncate.`,
+    );
+  }
 });
 
 afterAll(async () => {
@@ -460,7 +477,7 @@ describe("identifier issuer matrix (AC-03, ERD FIX-01)", () => {
   });
 });
 
-describe("vehicle applications — NULLS NOT DISTINCT + year rules (AC-03, PD-01/PD-06)", () => {
+describe("vehicle applications — NULLS NOT DISTINCT + year rules (AC-03, PD-01/PD-05)", () => {
   it("treats NULLs as equal: the same (model, null, null, null) twice is a duplicate", async () => {
     const make = await makeMake();
     const model = await makeModel(make.id);
@@ -570,6 +587,516 @@ describe("vehicle applications — NULLS NOT DISTINCT + year rules (AC-03, PD-01
       },
     });
     expect(ok.id).toBeDefined();
+  });
+});
+
+// M04-04 Step 2 §10.1 — U2 unique constraint tests (T-01…T-11).
+// U2 = UNIQUE NULLS NOT DISTINCT (make_id, model_id, generation_id, variant_id, year),
+// index vehicle_applications_unique_config, migration
+// 20261210060752_m0404_vehicle_applications_unique. The older describe block above
+// stays as regression (its expectations already match U2 5-column semantics).
+describe("vehicle applications — U2 unique (M04-04 Step 2, T-01…T-11)", () => {
+  async function makeGeneration(modelId: string) {
+    return prisma.vehicleGeneration.create({
+      data: {
+        modelId,
+        name: "Gen T",
+        slug: uniq("gen-t"),
+        yearFrom: 2015,
+        yearTo: 2020,
+      },
+    });
+  }
+
+  async function makeVariant(generationId: string) {
+    return prisma.vehicleVariant.create({
+      data: { generationId, name: "Variant T", slug: uniq("var-t") },
+    });
+  }
+
+  async function makeApplication(data: {
+    makeId: string;
+    modelId: string;
+    generationId?: string | null;
+    variantId?: string | null;
+    year?: number | null;
+  }) {
+    return prisma.vehicleApplication.create({ data });
+  }
+
+  it("T-01: two applications with all 5 fields identical -> 2nd is P2002", async () => {
+    const make = await makeMake();
+    const model = await makeModel(make.id);
+    const generation = await makeGeneration(model.id);
+    const variant = await makeVariant(generation.id);
+    const data = {
+      makeId: make.id,
+      modelId: model.id,
+      generationId: generation.id,
+      variantId: variant.id,
+      year: 2018,
+    };
+    const first = await makeApplication(data);
+    expect(first.id).toBeDefined();
+    await expectPrismaError(makeApplication(data), "P2002");
+  });
+
+  it("T-02: generation NULL twice with same rest -> 2nd is P2002; variant requires generation (CHECK)", async () => {
+    const make = await makeMake();
+    const model = await makeModel(make.id);
+    const generation = await makeGeneration(model.id);
+    const variant = await makeVariant(generation.id);
+    // Variant without generation -> CHECK violation, exact constraint name.
+    await expectCheckViolation(
+      makeApplication({ makeId: make.id, modelId: model.id, variantId: variant.id }),
+      "vehicle_applications_variant_requires_generation",
+    );
+    // Same (make, model, NULL, NULL, NULL) twice -> duplicate, not CHECK.
+    await makeApplication({ makeId: make.id, modelId: model.id });
+    await expectPrismaError(
+      makeApplication({ makeId: make.id, modelId: model.id }),
+      "P2002",
+    );
+    // Variant WITH generation is fine (control).
+    const ok = await makeApplication({
+      makeId: make.id,
+      modelId: model.id,
+      generationId: generation.id,
+      variantId: variant.id,
+    });
+    expect(ok.id).toBeDefined();
+  });
+
+  it("T-03: variant NULL twice with same rest -> 2nd is P2002", async () => {
+    const make = await makeMake();
+    const model = await makeModel(make.id);
+    const generation = await makeGeneration(model.id);
+    const data = {
+      makeId: make.id,
+      modelId: model.id,
+      generationId: generation.id,
+      year: 2019,
+    };
+    await makeApplication(data);
+    await expectPrismaError(makeApplication(data), "P2002");
+    // Same but with a variant -> different row, fine.
+    const variant = await makeVariant(generation.id);
+    const withVariant = await makeApplication({ ...data, variantId: variant.id });
+    expect(withVariant.id).toBeDefined();
+  });
+
+  it("T-04: General (year NULL) + Fitment (year 2020) on the same make/model coexist (direct DB INSERT)", async () => {
+    const make = await makeMake();
+    const model = await makeModel(make.id);
+    // Direct DB INSERT per §10.1 T-04 (does not change PD-02 or D-06).
+    await prisma.$executeRaw`
+      INSERT INTO vehicle_applications (make_id, model_id, generation_id, variant_id, year)
+      VALUES (${make.id}::uuid, ${model.id}::uuid, NULL, NULL, NULL)
+    `;
+    await prisma.$executeRaw`
+      INSERT INTO vehicle_applications (make_id, model_id, generation_id, variant_id, year)
+      VALUES (${make.id}::uuid, ${model.id}::uuid, NULL, NULL, 2020)
+    `;
+    const rows = await prisma.vehicleApplication.findMany({
+      where: { makeId: make.id, modelId: model.id },
+    });
+    expect(rows).toHaveLength(2);
+  });
+
+  it("T-05: different year / generation / variant / model are NOT blocked (separate valid-parent fixture per case)", async () => {
+    // Different year.
+    {
+      const make = await makeMake();
+      const model = await makeModel(make.id);
+      await makeApplication({ makeId: make.id, modelId: model.id, year: 2020 });
+      const other = await makeApplication({ makeId: make.id, modelId: model.id, year: 2021 });
+      expect(other.id).toBeDefined();
+    }
+    // Different generation.
+    {
+      const make = await makeMake();
+      const model = await makeModel(make.id);
+      const g1 = await makeGeneration(model.id);
+      const g2 = await makeGeneration(model.id);
+      await makeApplication({ makeId: make.id, modelId: model.id, generationId: g1.id, year: 2018 });
+      const other = await makeApplication({ makeId: make.id, modelId: model.id, generationId: g2.id, year: 2018 });
+      expect(other.id).toBeDefined();
+    }
+    // Different variant.
+    {
+      const make = await makeMake();
+      const model = await makeModel(make.id);
+      const generation = await makeGeneration(model.id);
+      const v1 = await makeVariant(generation.id);
+      const v2 = await makeVariant(generation.id);
+      await makeApplication({ makeId: make.id, modelId: model.id, generationId: generation.id, variantId: v1.id, year: 2018 });
+      const other = await makeApplication({ makeId: make.id, modelId: model.id, generationId: generation.id, variantId: v2.id, year: 2018 });
+      expect(other.id).toBeDefined();
+    }
+    // Different model.
+    {
+      const make = await makeMake();
+      const m1 = await makeModel(make.id);
+      const m2 = await makeModel(make.id);
+      await makeApplication({ makeId: make.id, modelId: m1.id });
+      const other = await makeApplication({ makeId: make.id, modelId: m2.id });
+      expect(other.id).toBeDefined();
+    }
+  });
+
+  it("T-06: catalog check — exactly one U2 index, 5 KEY columns in order, all flags true", async () => {
+    // (1) Exactly one index with the U2 name on vehicle_applications.
+    const named = await prisma.$queryRaw<Array<{ index_name: string }>>`
+      SELECT c.relname AS index_name
+      FROM pg_index i
+      JOIN pg_class c ON c.oid = i.indexrelid
+      JOIN pg_class t ON t.oid = i.indrelid
+      JOIN pg_namespace n ON n.oid = t.relnamespace
+      WHERE t.relname = 'vehicle_applications' AND n.nspname = 'public'
+        AND c.relname = 'vehicle_applications_unique_config'
+    `;
+    expect(named).toHaveLength(1);
+    // (2)-(3)-(6)-(7) flags from pg_index, direct catalog read.
+    const flags = await prisma.$queryRaw<
+      Array<{
+        indisunique: boolean;
+        indnullsnotdistinct: boolean;
+        indisvalid: boolean;
+        indisready: boolean;
+      }>
+    >`
+      SELECT i.indisunique, i.indnullsnotdistinct, i.indisvalid, i.indisready
+      FROM pg_index i
+      JOIN pg_class c ON c.oid = i.indexrelid
+      JOIN pg_class t ON t.oid = i.indrelid
+      JOIN pg_namespace n ON n.oid = t.relnamespace
+      WHERE t.relname = 'vehicle_applications' AND n.nspname = 'public'
+        AND c.relname = 'vehicle_applications_unique_config'
+    `;
+    expect(flags).toHaveLength(1);
+    expect(flags[0].indisunique).toBe(true);
+    expect(flags[0].indnullsnotdistinct).toBe(true);
+    expect(flags[0].indisvalid).toBe(true);
+    expect(flags[0].indisready).toBe(true);
+    // (4)-(5) exact 5 KEY columns in exact order, from the index definition.
+    // pg_get_indexdef returns the full definition; the KEY columns are the
+    // parenthesised list before NULLS NOT DISTINCT (INCLUDE/expression
+    // columns would appear after it — none exist here).
+    const defs = await prisma.$queryRaw<Array<{ indexdef: string }>>`
+      SELECT indexdef FROM pg_indexes
+      WHERE schemaname = 'public' AND tablename = 'vehicle_applications'
+        AND indexname = 'vehicle_applications_unique_config'
+    `;
+    expect(defs).toHaveLength(1);
+    const m = defs[0].indexdef.match(/\(([^)]+)\) NULLS NOT DISTINCT/);
+    expect(m).not.toBeNull();
+    const cols = m![1].split(",").map((s) => s.trim());
+    expect(cols).toEqual(["make_id", "model_id", "generation_id", "variant_id", "year"]);
+    // (8) No parallel same-purpose unique index — WITHOUT capping the total
+    // number of unique indexes (Rev 03 C-37 fix, 10/12/2026: the previous
+    // assertion `count = 2` hard-coded the current schema and would fail if
+    // a future legitimate unique index were added, even with U2 correct and
+    // the new index preserved). Instead:
+    // (8a) the primary key is preserved (exactly one unique pkey index);
+    // (8b) no OTHER unique index on the table (besides pkey and the
+    // U2-named index) has the same 5-column key set as U2, or the old
+    // 4-column key set — i.e. no parallel same-purpose index, and the old
+    // 4-column U2 is gone. A future legitimate unique index with different
+    // columns passes this test.
+    const pkey = await prisma.$queryRaw<Array<{ index_name: string }>>`
+      SELECT c.relname AS index_name
+      FROM pg_index i
+      JOIN pg_class c ON c.oid = i.indexrelid
+      JOIN pg_class t ON t.oid = i.indrelid
+      JOIN pg_namespace n ON n.oid = t.relnamespace
+      WHERE t.relname = 'vehicle_applications' AND n.nspname = 'public'
+        AND c.relname = 'vehicle_applications_pkey' AND i.indisunique
+        AND i.indisprimary
+    `;
+    expect(pkey).toHaveLength(1);
+    const others = await prisma.$queryRaw<
+      Array<{ index_name: string; key_cols: string[] }>
+    >`
+      SELECT c.relname AS index_name,
+             array_agg(a.attname ORDER BY k.ord) AS key_cols
+      FROM pg_index i
+      JOIN pg_class c ON c.oid = i.indexrelid
+      JOIN pg_class t ON t.oid = i.indrelid
+      JOIN pg_namespace n ON n.oid = t.relnamespace
+      JOIN LATERAL unnest(i.indkey) WITH ORDINALITY AS k(attnum, ord) ON true
+      JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = k.attnum
+      WHERE t.relname = 'vehicle_applications' AND n.nspname = 'public'
+        AND i.indisunique
+        AND k.ord <= i.indnkeyatts
+        AND c.relname NOT IN ('vehicle_applications_pkey', 'vehicle_applications_unique_config')
+      GROUP BY c.relname
+    `;
+    const u2Set = ["make_id", "model_id", "generation_id", "variant_id", "year"].sort();
+    const oldSet = ["model_id", "generation_id", "variant_id", "year"].sort();
+    for (const o of others) {
+      const s = [...o.key_cols].sort();
+      expect(s).not.toEqual(u2Set);
+      expect(s).not.toEqual(oldSet);
+    }
+  });
+
+  it("T-07: CHECK violations assert the exact constraint violated", async () => {
+    const make = await makeMake();
+    const model = await makeModel(make.id);
+    const generation = await makeGeneration(model.id);
+    const variant = await makeVariant(generation.id);
+    await expectCheckViolation(
+      makeApplication({ makeId: make.id, modelId: model.id, variantId: variant.id }),
+      "vehicle_applications_variant_requires_generation",
+    );
+    await expectCheckViolation(
+      makeApplication({ makeId: make.id, modelId: model.id, year: 1899 }),
+      "vehicle_applications_year_range",
+    );
+    await expectCheckViolation(
+      makeApplication({ makeId: make.id, modelId: model.id, year: 2101 }),
+      "vehicle_applications_year_range",
+    );
+    // Control: in-range year passes.
+    const ok = await makeApplication({
+      makeId: make.id,
+      modelId: model.id,
+      generationId: generation.id,
+      variantId: variant.id,
+      year: 2018,
+    });
+    expect(ok.id).toBeDefined();
+  });
+
+  it("T-08a: deleting a make referenced by an application -> P2003, make survives", async () => {
+    const make = await makeMake();
+    const model = await makeModel(make.id);
+    await makeApplication({ makeId: make.id, modelId: model.id });
+    await expectPrismaError(prisma.vehicleMake.delete({ where: { id: make.id } }), "P2003");
+    expect(await prisma.vehicleMake.findUnique({ where: { id: make.id } })).not.toBeNull();
+  });
+
+  it("T-08b: deleting a model referenced by an application -> P2003, model survives", async () => {
+    const make = await makeMake();
+    const model = await makeModel(make.id);
+    await makeApplication({ makeId: make.id, modelId: model.id });
+    await expectPrismaError(prisma.vehicleModel.delete({ where: { id: model.id } }), "P2003");
+    expect(await prisma.vehicleModel.findUnique({ where: { id: model.id } })).not.toBeNull();
+  });
+
+  it("T-08c: deleting a generation referenced by an application -> P2003, generation survives", async () => {
+    const make = await makeMake();
+    const model = await makeModel(make.id);
+    const generation = await makeGeneration(model.id);
+    await makeApplication({ makeId: make.id, modelId: model.id, generationId: generation.id });
+    await expectPrismaError(
+      prisma.vehicleGeneration.delete({ where: { id: generation.id } }),
+      "P2003",
+    );
+    expect(
+      await prisma.vehicleGeneration.findUnique({ where: { id: generation.id } }),
+    ).not.toBeNull();
+  });
+
+  it("T-08d: deleting a variant referenced by an application -> P2003, variant survives", async () => {
+    const make = await makeMake();
+    const model = await makeModel(make.id);
+    const generation = await makeGeneration(model.id);
+    const variant = await makeVariant(generation.id);
+    await makeApplication({
+      makeId: make.id,
+      modelId: model.id,
+      generationId: generation.id,
+      variantId: variant.id,
+    });
+    await expectPrismaError(
+      prisma.vehicleVariant.delete({ where: { id: variant.id } }),
+      "P2003",
+    );
+    expect(await prisma.vehicleVariant.findUnique({ where: { id: variant.id } })).not.toBeNull();
+  });
+
+  it("T-09a: deleting an application referenced by product_vehicle_fitments -> P2003, application survives", async () => {
+    const product = await makeProduct();
+    const make = await makeMake();
+    const model = await makeModel(make.id);
+    const app = await makeApplication({ makeId: make.id, modelId: model.id });
+    await prisma.productVehicleFitment.create({
+      data: { productId: product.id, vehicleApplicationId: app.id },
+    });
+    await expectPrismaError(
+      prisma.vehicleApplication.delete({ where: { id: app.id } }),
+      "P2003",
+    );
+    expect(await prisma.vehicleApplication.findUnique({ where: { id: app.id } })).not.toBeNull();
+  });
+
+  it("T-09b: deleting an application referenced by fitment_change_logs -> P2003, application survives", async () => {
+    const product = await makeProduct();
+    const admin = await makeUser();
+    const make = await makeMake();
+    const model = await makeModel(make.id);
+    const app = await makeApplication({ makeId: make.id, modelId: model.id });
+    await prisma.fitmentChangeLog.create({
+      data: {
+        productId: product.id,
+        vehicleApplicationId: app.id,
+        action: "ATTACH",
+        changedByAdminId: admin.id,
+      },
+    });
+    await expectPrismaError(
+      prisma.vehicleApplication.delete({ where: { id: app.id } }),
+      "P2003",
+    );
+    expect(await prisma.vehicleApplication.findUnique({ where: { id: app.id } })).not.toBeNull();
+  });
+
+  it("T-10: updated_at DEFAULT guard — 15 tables keep CURRENT_TIMESTAMP, direct INSERT fills it", async () => {
+    // (a) The 15-table list is the ACTUAL pre-migration snapshot measured on
+    // dev+test in Step 2 (logs/m0404-step2-before-after.log), not a guess.
+    const EXPECTED_15 = [
+      "article_seo",
+      "articles",
+      "brands",
+      "categories",
+      "orders",
+      "product_identifiers",
+      "product_vehicle_fitments",
+      "products",
+      "roles",
+      "users",
+      "vehicle_applications",
+      "vehicle_generations",
+      "vehicle_makes",
+      "vehicle_models",
+      "vehicle_variants",
+    ];
+    const defaults = await prisma.$queryRaw<
+      Array<{ table_name: string; column_default: string | null }>
+    >`
+      SELECT table_name, column_default
+      FROM information_schema.columns
+      WHERE table_schema = 'public' AND column_name = 'updated_at'
+        AND column_default IS NOT NULL
+      ORDER BY table_name
+    `;
+    expect(defaults.map((r) => r.table_name)).toEqual(EXPECTED_15);
+    for (const row of defaults) {
+      expect(row.column_default).toBe("CURRENT_TIMESTAMP");
+    }
+    // (b) Direct-SQL INSERT omitting updated_at on every one of the 15
+    // tables; the DB default must fill it (read back from the DB).
+    // Dependency order: brands/categories/users/roles -> products/articles ->
+    // identifiers/fitments/seo/orders -> vehicle tables.
+    const readUpdatedAt = async (table: string, idCol: string, id: string) => {
+      const rows = await prisma.$queryRaw<Array<{ updated_at: Date }>>`
+        SELECT updated_at FROM ${Prisma.raw(`"${table}"`)}
+        WHERE ${Prisma.raw(`"${idCol}"`)} = ${id}::uuid
+      `;
+      expect(rows).toHaveLength(1);
+      const v = rows[0].updated_at;
+      expect(v).toBeInstanceOf(Date);
+      expect(Math.abs(Date.now() - v.getTime())).toBeLessThan(120_000);
+    };
+    const brand = await prisma.$queryRaw<Array<{ id: string }>>`
+      INSERT INTO brands (name, slug) VALUES (${uniq("brand-t10")}, ${uniq("brand-t10")})
+      RETURNING id
+    `;
+    await readUpdatedAt("brands", "id", brand[0].id);
+    const category = await prisma.$queryRaw<Array<{ id: string }>>`
+      INSERT INTO categories (name, slug) VALUES (${uniq("cat-t10")}, ${uniq("cat-t10")})
+      RETURNING id
+    `;
+    await readUpdatedAt("categories", "id", category[0].id);
+    const user = await prisma.$queryRaw<Array<{ id: string }>>`
+      INSERT INTO users (username, password_hash) VALUES (${uniq("user-t10")}, 'argon2id-test-hash')
+      RETURNING id
+    `;
+    await readUpdatedAt("users", "id", user[0].id);
+    const role = await prisma.$queryRaw<Array<{ id: string }>>`
+      INSERT INTO roles (name) VALUES (${uniq("role-t10")})
+      RETURNING id
+    `;
+    await readUpdatedAt("roles", "id", role[0].id);
+    const product = await prisma.$queryRaw<Array<{ id: string }>>`
+      INSERT INTO products (sku, name, slug, brand_id, category_id, price)
+      VALUES (${uniq("SKU-T10")}, 'Test Product T10', ${uniq("product-t10")}, ${brand[0].id}::uuid, ${category[0].id}::uuid, '100.00')
+      RETURNING id
+    `;
+    await readUpdatedAt("products", "id", product[0].id);
+    const article = await prisma.$queryRaw<Array<{ id: string }>>`
+      INSERT INTO articles (title, slug, content)
+      VALUES ('Test Article T10', ${uniq("article-t10")}, 'content')
+      RETURNING id
+    `;
+    await readUpdatedAt("articles", "id", article[0].id);
+    const seo = await prisma.$queryRaw<Array<{ article_id: string }>>`
+      INSERT INTO article_seo (article_id, secondary_keywords, manual_override)
+      VALUES (${article[0].id}::uuid, '{}', '{}')
+      RETURNING article_id
+    `;
+    await readUpdatedAt("article_seo", "article_id", seo[0].article_id);
+    const identifier = await prisma.$queryRaw<Array<{ id: string }>>`
+      INSERT INTO product_identifiers (product_id, identifier_type, identifier_value, normalized_value)
+      VALUES (${product[0].id}::uuid, 'PART_NUMBER', 'PN-T10', 'PNT10')
+      RETURNING id
+    `;
+    await readUpdatedAt("product_identifiers", "id", identifier[0].id);
+    const make = await prisma.$queryRaw<Array<{ id: string }>>`
+      INSERT INTO vehicle_makes (name, slug) VALUES (${uniq("make-t10")}, ${uniq("make-t10")})
+      RETURNING id
+    `;
+    await readUpdatedAt("vehicle_makes", "id", make[0].id);
+    const model = await prisma.$queryRaw<Array<{ id: string }>>`
+      INSERT INTO vehicle_models (make_id, name, slug)
+      VALUES (${make[0].id}::uuid, 'Test Model T10', ${uniq("model-t10")})
+      RETURNING id
+    `;
+    await readUpdatedAt("vehicle_models", "id", model[0].id);
+    const generation = await prisma.$queryRaw<Array<{ id: string }>>`
+      INSERT INTO vehicle_generations (model_id, name, slug, year_from)
+      VALUES (${model[0].id}::uuid, 'Gen T10', ${uniq("gen-t10")}, 2015)
+      RETURNING id
+    `;
+    await readUpdatedAt("vehicle_generations", "id", generation[0].id);
+    const variant = await prisma.$queryRaw<Array<{ id: string }>>`
+      INSERT INTO vehicle_variants (generation_id, name, slug)
+      VALUES (${generation[0].id}::uuid, 'Variant T10', ${uniq("var-t10")})
+      RETURNING id
+    `;
+    await readUpdatedAt("vehicle_variants", "id", variant[0].id);
+    const app = await prisma.$queryRaw<Array<{ id: string }>>`
+      INSERT INTO vehicle_applications (make_id, model_id, generation_id, variant_id, year)
+      VALUES (${make[0].id}::uuid, ${model[0].id}::uuid, ${generation[0].id}::uuid, ${variant[0].id}::uuid, 2018)
+      RETURNING id
+    `;
+    await readUpdatedAt("vehicle_applications", "id", app[0].id);
+    const fitment = await prisma.$queryRaw<Array<{ id: string }>>`
+      INSERT INTO product_vehicle_fitments (product_id, vehicle_application_id)
+      VALUES (${product[0].id}::uuid, ${app[0].id}::uuid)
+      RETURNING id
+    `;
+    await readUpdatedAt("product_vehicle_fitments", "id", fitment[0].id);
+    const order = await prisma.$queryRaw<Array<{ id: string }>>`
+      INSERT INTO orders (order_code, customer_name, customer_phone, shipping_address, payment_method, total_amount)
+      VALUES (${uniq("ORD-T10")}, 'Test Customer', '0123456789', 'Test Address', 'COD', '100.00')
+      RETURNING id
+    `;
+    await readUpdatedAt("orders", "id", order[0].id);
+    // All 15 tables verified: no table skipped, no reason needed.
+  });
+
+  it("T-11: General (generation/variant/year all NULL) first INSERT succeeds, second is blocked by U2", async () => {
+    const make = await makeMake();
+    const model = await makeModel(make.id);
+    const first = await makeApplication({ makeId: make.id, modelId: model.id });
+    expect(first.id).toBeDefined();
+    // Year NULL does not escape the unique: the same General twice is a duplicate.
+    await expectPrismaError(
+      makeApplication({ makeId: make.id, modelId: model.id }),
+      "P2002",
+    );
   });
 });
 

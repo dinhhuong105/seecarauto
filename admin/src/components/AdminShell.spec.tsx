@@ -85,7 +85,7 @@ describe("AdminShell", () => {
     ).toBeInTheDocument();
   });
 
-  it("renders all 14 permission-gated items for a full-permission account", () => {
+  it("renders all 15 permission-gated items for a full-permission account", () => {
     renderShell(ALL_PERMISSIONS);
     for (const label of [
       "Dashboard",
@@ -93,6 +93,7 @@ describe("AdminShell", () => {
       "Danh mục",
       "Thương hiệu",
       "Hãng xe",
+      "Cấu hình xe",
       "Fitment",
       "Lịch sử fitment",
       "Đơn hàng",
@@ -256,9 +257,10 @@ describe("AdminShell", () => {
 
     it("shows the Thương hiệu menu with its real href when the account has brands.view", () => {
       renderShell(["brands.view"]);
-      expect(
-        screen.getByRole("link", { name: "Thương hiệu" }),
-      ).toHaveAttribute("href", "/brands");
+      expect(screen.getByRole("link", { name: "Thương hiệu" })).toHaveAttribute(
+        "href",
+        "/brands",
+      );
     });
 
     it("shows the Hãng xe menu with its real href when the account has vehicles.view", () => {
@@ -266,6 +268,14 @@ describe("AdminShell", () => {
       expect(screen.getByRole("link", { name: "Hãng xe" })).toHaveAttribute(
         "href",
         "/vehicles",
+      );
+    });
+
+    it("shows the Cấu hình xe menu with its real href when the account has vehicles.view", () => {
+      renderShell(["vehicles.view"]);
+      expect(screen.getByRole("link", { name: "Cấu hình xe" })).toHaveAttribute(
+        "href",
+        "/vehicles/applications",
       );
     });
 
@@ -375,6 +385,13 @@ describe("AdminShell", () => {
       ).not.toBeInTheDocument();
     });
 
+    it("hides the Cấu hình xe menu when the account lacks vehicles.view", () => {
+      renderShell(without("vehicles.view"));
+      expect(
+        screen.queryByRole("link", { name: "Cấu hình xe" }),
+      ).not.toBeInTheDocument();
+    });
+
     it("hides both Fitment menus when the account lacks fitments.view", () => {
       renderShell(without("fitments.view"));
       expect(
@@ -445,6 +462,7 @@ describe("AdminShell", () => {
       "Danh mục",
       "Thương hiệu",
       "Hãng xe",
+      "Cấu hình xe",
       "Fitment",
       "Lịch sử fitment",
       "Đơn hàng",
@@ -455,7 +473,9 @@ describe("AdminShell", () => {
       "Tài khoản admin",
       "Audit log",
     ]) {
-      expect(screen.queryByRole("link", { name: label })).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole("link", { name: label }),
+      ).not.toBeInTheDocument();
     }
     expect(
       screen.getByText("Tài khoản chưa có quyền xem module nào."),
