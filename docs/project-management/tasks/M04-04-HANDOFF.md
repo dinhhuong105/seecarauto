@@ -1,7 +1,7 @@
 # M04-04 HANDOFF — Vehicle Applications (`vehicle_applications`)
 
 - Ngày lập: 13/12/2026 (Step 6 — Final Acceptance & Handoff). Plan Step 6 Rev 01 được ChatGPT ACCEPT WITH CONDITIONS 12/12/2026 ~21:19 VN (FIX-S6-01…03); Henry xác nhận Q6-01…Q6-06 + đồng ý triển khai 13/12/2026 06:52 VN.
-- Trạng thái hiện tại: **ACCEPTED — chờ quyết định commit của Henry (Step 6 ACCEPT WITH CONDITIONS 13/12/2026)** (sau verdict ACCEPT/ACCEPT WITH CONDITIONS của ChatGPT, nếu Henry chưa quyết commit thì chuyển **ACCEPTED — chờ quyết định commit của Henry**; chỉ DONE khi đủ điều kiện đóng §9) (chưa DONE; xem §9 điều kiện đóng). Hồ sơ này chờ ChatGPT nghiệm thu Step 6; Henry quyết đóng task.
+- Trạng thái hiện tại: **DONE (Henry xác nhận đóng 13/12/2026 ~07:04 VN; commit gộp Steps 2–6 `9f73838` đã push branch `feature/M03-02-categories-brands`, chưa merge, không chạm `main`/PR #3)**. Step 6 ACCEPT WITH CONDITIONS (ChatGPT 13/12/2026 ~07:00 VN); điều kiện đóng §9 đã đủ và Henry đã xác nhận đóng.
 - Brief + trạng thái task: `tasks/M04-04.md`. Evidence gốc (plan/report/log từng Step, ngoài repo): `~/workspace/seecar/m04-04/`. Tài liệu contract đã chốt Step 5 trong repo là nguồn chính thức — handoff này tóm tắt quyết định + trỏ tới, không chép lại contract.
 
 ## 1. Tóm tắt task
@@ -111,7 +111,7 @@ Số liệu trích từ report đã ACCEPT; subset không cộng trùng vào t�
 | Lint toàn repo 19 lỗi prettier cũ (`backend/test/prisma-constraints.e2e-spec.ts`, Step 2) | FAIL, 0 lỗi mới | Task riêng nếu Henry duyệt; không sửa mỹ thuật hồi tố trong M04-04 |
 | GAP-1d-01 Prisma drift (U2 raw SQL + 15 `updated_at` defaults) | OPEN | Task riêng; guardrail §2 áp dụng ngay cho mọi migration |
 | Real-data migration safety (U2 mới chạy DB trống/fixture) | NOT VERIFIED | Chạy preflight duplicate trên DB đích có dữ liệu thật trước khi áp |
-| Q-11 nguồn dữ liệu hãng/dòng xe thật | Chờ Henry | Henry cung cấp/quyết nguồn; không seed dữ liệu thật khi chưa có |
+| Q-11 nguồn dữ liệu hãng/dòng xe thật | Đang triển khai riêng | Henry quyết lấy dữ liệu thật nạp DB 13/12/2026; chưa xong tại thời điểm đóng M04-04 |
 | Implicit FK lock graph | NOT VERIFIED | Kiểm chứng khi có task concurrency riêng |
 | Cache invalidate-failure | NOT VERIFIED | Kiểm chứng khi có task riêng |
 | Attach/detach `product_vehicle_fitments` + fitment change log lifecycle (FR-027/FR-033) | Ngoài phạm vi M04-04 | M04-05 (dependency M03-01, M04-04; gate PD-09) |
@@ -128,7 +128,7 @@ Dependency thứ tự đề xuất (Q6-06 — chỉ đề xuất, Henry/PM giao 
 - Branch `feature/M03-02-categories-brands`, HEAD `acd5ebae7eee047a37cc33c30054afe89d533f63`.
 - Trước Step 6: working tree **44 dòng chưa commit** (20 modified + 24 untracked, 0 deleted), đối chiếu từng đường dẫn identical với `step5-git-status-final.txt`; manifest SHA 45 file expanded: 33/35 file baseline Step 5 không đổi, đúng 2 file đổi trong Step 5 (`guard-coverage.spec.ts` Q5-02, `tasks/M04-04.md` Q5-01); migration U2 SHA khớp §2.
 - Phân loại theo Step: Step 2 — `backend/prisma/schema.prisma` (comment), `backend/test/prisma-constraints.e2e-spec.ts`, migration U2 (untracked); Step 3 — backend applications controller/service/mapper/dto + specs, concurrency/applications e2e, `vehicles.errors.ts`, `vehicles.module.ts`, audit service + spec, guard-coverage spec; Step 4 — admin applications page + 5 component + specs, `vehicles-api.ts` + spec, `AdminShell.tsx` + spec; Step 5 — 9 docs modified (`docs/api/` ×3, `docs/database/` ×3, `docs/ui-ux/` ×3), `docs/ui-ux/ADMIN_APPLICATIONS.md` mới, `tasks/M04-04.md` (untracked từ trước, cập nhật nội dung), tripwire 2 chỗ. Step 6 chỉ thêm/sửa `docs/project-management/` (handoff này + 6 file quản lý).
-- **Chưa commit/push/merge bất kỳ Step nào của M04-04; không chạm `main`/PR #3.** Working tree chưa commit là rủi ro mất mát nếu máy/branch sự cố — quyết định bảo toàn thuộc Henry (§9). Không diễn đạt trạng thái này như một release đã tích hợp.
+- Tại thời điểm soạn handoff (trước đóng): chưa commit/push/merge, không chạm `main`/PR #3. Sau đó Henry chọn phương án 1 (§8): commit gộp Steps 2–6 `9f73838` đã push branch `feature/M03-02-categories-brands` 13/12/2026, chưa merge, không chạm `main`/PR #3.
 
 ### Phương án commit/push/PR trình Henry (Q6-05 — chỉ trình, không thực hiện)
 
@@ -141,6 +141,6 @@ PR #3 đang OPEN/paused, không thuộc phạm vi Step 6 — xử lý ra sao là
 
 ## 9. Điều kiện đóng + việc còn lại của Henry
 
-Điều kiện đóng M04-04 (§3.3 plan Step 6, Q6-04 Henry đã xác nhận nguyên tắc 13/12/2026): chỉ ghi DONE khi đủ (a) ChatGPT ACCEPT (hoặc ACCEPT WITH CONDITIONS) hồ sơ handoff + housekeeping Step 6; (b) Henry xác nhận đóng task; (c) giới hạn mở §7 đã ghi nguyên trạng trong handoff + docs quản lý kèm task/điều kiện xử lý; (d) quyết định commit/push/PR của Henry đã rõ. AC-15 ACCEPT WITH CONDITIONS không chặn đóng nếu (a)–(d) đủ, nhưng điều kiện K-4/lint phải nằm trong hồ sơ đóng (đã ghi §6/§7). Trước khi đủ, trạng thái ghi **"ACCEPTED — chờ quyết định commit của Henry"**, không ghi DONE.
+Điều kiện đóng M04-04 (§3.3 plan Step 6, Q6-04 Henry đã xác nhận nguyên tắc 13/12/2026): chỉ ghi DONE khi đủ (a) ChatGPT ACCEPT (hoặc ACCEPT WITH CONDITIONS) hồ sơ handoff + housekeeping Step 6; (b) Henry xác nhận đóng task; (c) giới hạn mở §7 đã ghi nguyên trạng trong handoff + docs quản lý kèm task/điều kiện xử lý; (d) quyết định commit/push/PR của Henry đã rõ. AC-15 ACCEPT WITH CONDITIONS không chặn đóng nếu (a)–(d) đủ, nhưng điều kiện K-4/lint phải nằm trong hồ sơ đóng (đã ghi §6/§7). Điều kiện (a)–(d) đã đủ 13/12/2026: Step 6 ACCEPT WITH CONDITIONS, Henry xác nhận đóng ~07:04 VN, giới hạn mở ghi nguyên trạng, commit gộp `9f73838` đã push — M04-04 ghi **DONE**.
 
-Việc chỉ Henry quyết: (1) phương án commit/push/PR (§8) gồm PR #3; (2) Q-11 nguồn dữ liệu hãng/dòng xe thật; (3) có mở task riêng K-4/lint/GAP-1d-01 không, thứ tự ưu tiên; (4) task tiếp theo M04-05 hay M04-07 hay M04-03 re-scope; (5) xác nhận đóng M04-04 sau verdict Step 6 của ChatGPT.
+Việc Henry đã quyết 13/12/2026: phương án commit 1 (§8, đã thực hiện), xác nhận đóng M04-04, Q-11 lấy dữ liệu thật nạp DB (đang triển khai riêng). Còn chờ Henry: PR #3/merge; (3) có mở task riêng K-4/lint/GAP-1d-01 không, thứ tự ưu tiên; (4) task tiếp theo M04-05 hay M04-07 hay M04-03 re-scope; (5) xác nhận đóng M04-04 sau verdict Step 6 của ChatGPT.

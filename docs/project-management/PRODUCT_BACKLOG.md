@@ -143,21 +143,21 @@ chưa chốt nhưng không chặn thiết kế).
 | M03-09 | Search UI | Ô tìm kiếm header + autocomplete (FR-037) + bộ lọc (FR-038) + không có kết quả (FR-040); kết hợp xe đã chọn (FR-039); dùng nền tảng UI M03-01 (G-05) | Critical | M03-08; M01-06; D-07; M03-01 (nền tảng UI, G-05) | IN_PROGRESS — Step 2 ACCEPTED 03/12/2026 ~12:06 (ChatGPT; Revision FIX-S2-RACE-01 65b16cf, parent 059610e; Steps ACCEPTED: Stage 1 Rev 04 + Plan Rev 05 ~05:48, Step 1 13fac7c ~09:57, Step 2 875dff4 → 4e10db0 → 059610e + Revision 65b16cf; AC-07 chưa PASS; AC-08P/B/C chưa PASS, chờ RQ-61; Steps 3–4 còn lại; brief M03-09.md; tổng 29/0/59/1 = 89 |
 | M03-10 | Reverse lookup (part → vehicles) | Tra cứu ngược: từ phụ tùng ra danh sách xe tương thích (FR-030) | High | M03-01, M04-05 | BACKLOG |
 
-## 6. M04 — Vehicle & Fitment (tuần 7–10) — M04-04 ACCEPTED chờ quyết định commit của Henry (Step 6 ACCEPT WITH CONDITIONS 13/12/2026) (13/12/2026); các dòng còn lại BACKLOG theo backlog này (ghi chú lệch dưới bảng)
+## 6. M04 — Vehicle & Fitment (tuần 7–10) — M04-04 DONE 13/12/2026 (Step 6 ACCEPT WITH CONDITIONS); các dòng còn lại BACKLOG theo backlog này (ghi chú lệch dưới bảng)
 
 | Task | Tên | Mục tiêu / Phạm vi | Priority | Phụ thuộc | Trạng thái |
 | --- | --- | --- | --- | --- | --- |
 | M04-01 | Vehicle makes | CRUD hãng xe (FR-021) | Critical | M02-01 | BACKLOG |
 | M04-02 | Vehicle models + generations | CRUD dòng xe + đời xe (FR-022) | Critical | M04-01 | BACKLOG |
 | M04-03 | Vehicle variants + engines | Biến thể + động cơ (FR-022) | High | M04-02 | BACKLOG |
-| M04-04 | vehicle_applications | Bảng đích fitment thống nhất (make/model bắt buộc; generation/variant/year nullable; UNIQUE NULLS NOT DISTINCT 5 cột); minimum new fitment Make + Model + Year theo PD-01; full-stack DB/API/Admin UI/docs | Critical | M02-01, M04-01 | ACCEPTED chờ quyết định commit của Henry — Steps 1–3 ACCEPTED, Step 4–5 ACCEPT WITH CONDITIONS (12/12/2026), Step 6 handoff 13/12/2026; AC-01…AC-14 PASS, AC-15 ACCEPT WITH CONDITIONS (K-4 + lint cũ); ACCEPTED — chờ quyết định commit của Henry (Step 6 ACCEPT WITH CONDITIONS, ChatGPT 13/12/2026 ~07:00 VN; chưa quyết định commit/push/PR, chưa xác nhận đóng), chưa DONE/chưa commit; brief `tasks/M04-04.md`, handoff `tasks/M04-04-HANDOFF.md` |
+| M04-04 | vehicle_applications | Bảng đích fitment thống nhất (make/model bắt buộc; generation/variant/year nullable; UNIQUE NULLS NOT DISTINCT 5 cột); minimum new fitment Make + Model + Year theo PD-01; full-stack DB/API/Admin UI/docs | Critical | M02-01, M04-01 | DONE (Henry xác nhận đóng 13/12/2026 ~07:04 VN; commit gộp Steps 2–6 `9f73838` đã push branch `feature/M03-02-categories-brands`, chưa merge, không chạm `main`/PR #3) — Steps 1–3 ACCEPTED, Step 4–5 ACCEPT WITH CONDITIONS (12/12/2026), Step 6 ACCEPT WITH CONDITIONS (ChatGPT 13/12/2026 ~07:00 VN); AC-01…AC-14 PASS, AC-15 ACCEPT WITH CONDITIONS (K-4 + lint cũ); brief `tasks/M04-04.md`, handoff `tasks/M04-04-HANDOFF.md` |
 | M04-05 | product_vehicle_fitments + change log | Gắn/gỡ fitment (FR-027); log thay đổi (FR-033); không cột source/verification ở P0 (PD-09) | Critical | M03-01, M04-04; PD-09 | BACKLOG |
 | M04-06 | Import Fitment Excel | Import Excel fitment (FR-032) | High | M04-05; D-03 | BACKLOG |
 | M04-07 | Vehicle selector UI | Bộ chọn hãng → dòng → đời (FR-024); xe được nhớ trong session (FR-025); trang xe (FR-023) | Critical | M04-01, M04-02; M01-04 | BACKLOG |
 | M04-08 | Fitment display + warnings (detail page) | Danh sách xe tương thích (FR-028); cảnh báo không tương thích (FR-029); thông báo khi chưa có dữ liệu fitment (FR-031) | Critical | M04-05, M03-01 | BACKLOG |
 | M04-09 | Vehicle pages + fitment search | Trang hãng/dòng xe; tìm phụ tùng theo xe đã chọn (FR-008, FR-039) | High | M04-01, M04-05; M01-04 | BACKLOG |
 
-Ghi chú lệch (Step 6 M04-04, 13/12/2026, Q6-02): M04-01/M04-02 thực tế đã DONE (M04-02 Henry xác nhận đóng 09/12/2026) và M04-04 đang ACCEPTED chờ quyết định commit của Henry, nhưng tổng quan §1 (M04 BACKLOG 9/9; DONE 29 / IN_PROGRESS 0 / BACKLOG 59 / BLOCKED 1) chưa đồng bộ theo — Step 6 chỉ cập nhật phần M04-04, không tự sửa trạng thái/tổng số task khác; tổng số cần housekeeping riêng nếu Henry/PM chỉ thị.
+Ghi chú lệch (Step 6 M04-04, 13/12/2026, Q6-02): M04-01/M04-02 thực tế đã DONE (M04-02 Henry xác nhận đóng 09/12/2026) và M04-04 đã DONE 13/12/2026, nhưng tổng quan §1 (M04 BACKLOG 9/9; DONE 29 / IN_PROGRESS 0 / BACKLOG 59 / BLOCKED 1) chưa đồng bộ theo — Step 6 chỉ cập nhật phần M04-04, không tự sửa trạng thái/tổng số task khác; tổng số cần housekeeping riêng nếu Henry/PM chỉ thị.
 
 ## 7. M05 — E-commerce & Order Management (tuần 9–12) — BACKLOG 10/10
 
