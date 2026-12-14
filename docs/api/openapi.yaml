@@ -5125,11 +5125,23 @@ paths:
           in: path
           required: true
           schema: { type: string, format: uuid }
+        - name: categorySlug
+          in: query
+          required: false
+          schema: { type: string }
+        - name: brandSlug
+          in: query
+          required: false
+          schema: { type: string }
+        - name: sort
+          in: query
+          required: false
+          schema: { type: string, enum: [newest, price_asc, price_desc, name_asc], default: newest }
         - $ref: '#/components/parameters/PageParam'
         - $ref: '#/components/parameters/LimitParam'
       responses:
         '200':
-          description: Danh sách phụ tùng tương thích
+          description: Danh sách phụ tùng tương thích (exact + General cùng make/model, dedupe cấp Product trước pagination; chỉ PUBLISHED chưa xóa mềm, hết hàng vẫn hiện; slug filter không tồn tại trả 200 rỗng)
           content:
             application/json:
               schema:
@@ -5140,8 +5152,23 @@ paths:
                     type: array
                     items: { $ref: '#/components/schemas/ProductSummary' }
                   meta: { $ref: '#/components/schemas/PaginationMeta' }
+        '400':
+          description: VALIDATION_ERROR — applicationId không phải UUID hoặc sort/page/limit sai
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
         '404':
-          description: Vehicle application không tồn tại
+          description: VEHICLE_NOT_FOUND — application không tồn tại hoặc make/model/generation/variant ẩn
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '429':
+          description: RATE_LIMITED kèm Retry-After
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '503':
+          description: SERVICE_UNAVAILABLE kèm Retry-After khi DB/Redis lỗi tạm thời
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }

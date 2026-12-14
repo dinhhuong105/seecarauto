@@ -44,6 +44,8 @@ import type {
   ProductSort,
 } from "./dto/list-products-query.dto";
 import type { ListAdminProductsQueryDto } from "./dto/list-admin-products-query.dto";
+import type { ListApplicationProductsQueryDto } from "./dto/list-application-products-query.dto";
+import { VehiclesException } from "../vehicles/vehicles.errors";
 
 // ProductsService (M03-01, Stage 2 B2) — the backend for the 10 Products
 // endpoints (5 admin + 2 public + M03-03: 2 identifier admin + 1 public
@@ -1276,6 +1278,124 @@ export class ProductsService {
     return {
       data: (rows as unknown as ProductSummaryRow[]).map(toProductSummary),
       meta,
+    };
+  }
+
+  /**
+   * M04-07 products-by-application (FIX-M0407-01/03/04): exact
+   * application + General (generation/variant/year null) of the same
+   * make+model when the target has a year; a General target matches
+   * only itself. Product-level query dedupes overlap before
+   * pagination. Hidden make/model/generation/variant -> 404
+   * VEHICLE_NOT_FOUND, same as a missing application. Cache under
+   * `products:` TTL productList (300s) so M04-05 attach/detach and
+   * product mutations invalidate it via invalidateModule("products").
+   */
+  async listProductsByApplication(
+    applicationId: string,
+    query: ListApplicationProductsQueryDto,
+  ): Promise<ProductListResult> {
+    if (!isUuid(applicationId)) {
+      throw VehiclesException.validationError([
+        {
+          field: "applicationId",
+          code: "INVALID_FORMAT",
+          message: "applicationId phải là UUID.",
+        },
+      ]);
+    }
+    const { page, limit } = clampPagination(query.page, query.limit);
+    const sort = query.sort ?? "newest";
+    const cacheKey = this.listCacheKey("public", {
+      byApplication: applicationId,
+      categorySlug: query.categorySlug ?? null,
+      brandSlug: query.brandSlug ?? null,
+      sort,
+      page,
+      limit,
+    });
+    return this.cache.remember<ProductListResult>(
+      cacheKey,
+      resolveCacheTtl("productList"),
+      async () =>
+        this.loadApplicationProducts(applicationId, query, page, limit, sort),
+    );
+  }
+
+  private async loadApplicationProducts(
+    applicationId: string,
+    query: ListApplicationProductsQueryDto,
+    page: number,
+    limit: number,
+    sort: ProductSort,
+  ): Promise<ProductListResult> {
+    const app = await this.prisma.vehicleApplication.findUnique({
+      where: { id: applicationId },
+      select: {
+        id: true,
+        makeId: true,
+        modelId: true,
+        year: true,
+        make: { select: { isVisible: true } },
+        model: { select: { isVisible: true } },
+        generation: { select: { isVisible: true } },
+        variant: { select: { isVisible: true } },
+      },
+    });
+    if (
+      app === null ||
+      !app.make.isVisible ||
+      !app.model.isVisible ||
+      (app.generation !== null && !app.generation.isVisible) ||
+      (app.variant !== null && !app.variant.isVisible)
+    ) {
+      throw VehiclesException.notFound();
+    }
+    const ids = [app.id];
+    if (app.year !== null) {
+      const general = await this.prisma.vehicleApplication.findFirst({
+        where: {
+          makeId: app.makeId,
+          modelId: app.modelId,
+          generationId: null,
+          variantId: null,
+          year: null,
+        },
+        select: { id: true },
+      });
+      if (general !== null && general.id !== app.id) ids.push(general.id);
+    }
+    const where: Prisma.ProductWhereInput = {
+      deletedAt: null,
+      status: "PUBLISHED",
+      fitments: { some: { vehicleApplicationId: { in: ids } } },
+    };
+    const categoryId = await this.resolveSlugToId(
+      "category",
+      query.categorySlug,
+    );
+    if (categoryId === false) {
+      return { data: [], meta: { page, limit, total: 0, totalPages: 0 } };
+    }
+    if (categoryId !== null) where.categoryId = categoryId;
+    const brandId = await this.resolveSlugToId("brand", query.brandSlug);
+    if (brandId === false) {
+      return { data: [], meta: { page, limit, total: 0, totalPages: 0 } };
+    }
+    if (brandId !== null) where.brandId = brandId;
+    const [total, rows] = await this.prisma.$transaction([
+      this.prisma.product.count({ where }),
+      this.prisma.product.findMany({
+        where,
+        orderBy: sortOrderBy(sort),
+        skip: (page - 1) * limit,
+        take: limit,
+        include: PRODUCT_SUMMARY_INCLUDE,
+      }),
+    ]);
+    return {
+      data: (rows as unknown as ProductSummaryRow[]).map(toProductSummary),
+      meta: { page, limit, total, totalPages: Math.ceil(total / limit) },
     };
   }
 

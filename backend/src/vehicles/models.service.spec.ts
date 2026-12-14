@@ -455,7 +455,7 @@ describe("ModelsService (unit)", () => {
         }),
       );
       expect(cache.invalidateModule).toHaveBeenCalledWith("vehicles");
-      expect(cache.invalidateModule).not.toHaveBeenCalledWith("products");
+      expect(cache.invalidateModule).toHaveBeenCalledWith("products"); // M04-07
     });
 
     it("auto-suffixes -2/-3 on collision, then succeeds (retry <= 10)", async () => {

@@ -19,6 +19,7 @@ import {
   SITE_NAME,
 } from "@seecarauto/shared";
 import SearchBox from "./SearchBox";
+import VehicleHeaderChip from "../vehicles/VehicleHeaderChip";
 
 export default function SiteHeader() {
   return (
@@ -34,9 +35,18 @@ export default function SiteHeader() {
         <div className="order-3 w-full min-w-0 lg:order-2 lg:w-auto lg:flex-1">
           <SearchBox />
         </div>
+        <Link
+          href={PUBLIC_ROUTES.vehicles}
+          className="order-4 shrink-0 text-body-sm font-semibold text-neutral-900 hover:text-primary-700 focus:outline-none focus:ring-2 focus:ring-primary-500 lg:order-3"
+        >
+          Phụ tùng theo xe
+        </Link>
+        <div className="order-5 min-w-0 lg:order-4">
+          <VehicleHeaderChip />
+        </div>
         <a
           href={`tel:${CONTACT_PHONE}`}
-          className="order-2 ml-auto shrink-0 text-body-sm font-semibold text-neutral-900 hover:text-primary-700 focus:outline-none focus:ring-2 focus:ring-primary-500 lg:order-3 lg:ml-0"
+          className="order-2 ml-auto shrink-0 text-body-sm font-semibold text-neutral-900 hover:text-primary-700 focus:outline-none focus:ring-2 focus:ring-primary-500 lg:order-5 lg:ml-0"
         >
           SĐT/Zalo {CONTACT_ZALO}
         </a>

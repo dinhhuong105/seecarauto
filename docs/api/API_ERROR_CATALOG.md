@@ -186,3 +186,5 @@ Ghi chú: `MIN_VALUE` chỉ xuất hiện trong ví dụ minh họa của `VALID
 ## 14. Cảnh báo trong response thành công — không phải lỗi (M04-05)
 
 `GENERAL_YEAR_OVERLAP` **không phải mã lỗi** (không phải top-level, không nằm trong `details[]` của lỗi): nó xuất hiện trong trường `warnings: [{ code: GENERAL_YEAR_OVERLAP, modelId }]` của response thành công `201` (gắn đơn) / `200` (gắn bulk) khi sản phẩm đồng thời có liên kết cấu hình chung General và liên kết theo năm của cùng một dòng xe (`modelId`). Cả hai liên kết đều được giữ nguyên; client chỉ hiển thị cảnh báo cho admin, không coi thao tác là thất bại và không tự gỡ liên kết nào. Tương tự, cấu hình đã gắn trước đó trong bulk không phải lỗi: được đếm vào `skipped` của response `200` (không `409`, không change log/audit giả).
+
+> M04-07 (14/12/2026): endpoint products-by-application dùng mã thật `VALIDATION_ERROR` (400), `VEHICLE_NOT_FOUND` (404, gồm parent ẩn), `RATE_LIMITED` (429), `SERVICE_UNAVAILABLE` (503) — không mã mới.

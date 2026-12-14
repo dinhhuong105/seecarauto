@@ -26,6 +26,7 @@ import {
 } from "./dto/create-product.dto";
 import { ListAdminProductsQueryDto } from "./dto/list-admin-products-query.dto";
 import { ListProductsQueryDto } from "./dto/list-products-query.dto";
+import { ListApplicationProductsQueryDto } from "./dto/list-application-products-query.dto";
 import { LookupIdentifierQueryDto } from "./dto/lookup-identifier-query.dto";
 import { UpdateProductDto } from "./dto/update-product.dto";
 import { ProductsService } from "./products.service";
@@ -289,6 +290,33 @@ export class ProductsController {
   async getProduct(@Param("productId") productId: string) {
     const data = await this.productsService.getProduct(productId);
     return { data };
+  }
+}
+
+// M04-07: public products-by-application (OpenAPI
+// listProductsByVehicleApplication, pre-declared in allowlist).
+@ApiTags("Fitments")
+@Controller("vehicle-applications")
+export class VehicleApplicationProductsController {
+  constructor(private readonly productsService: ProductsService) {}
+
+  @Get(":applicationId/products")
+  @UseGuards(PublicRateLimitGuard)
+  @ApiOperation({
+    summary: "Phụ tùng tương thích với một cấu hình xe (exact + General)",
+  })
+  @ApiResponse({ status: 200, description: "Danh sách phụ tùng tương thích" })
+  @ApiResponse({ status: 400, description: "applicationId không phải UUID" })
+  @ApiResponse({
+    status: 404,
+    description: "Cấu hình xe không tồn tại hoặc đang ẩn",
+  })
+  @ApiResponse({ status: 429, description: "Vượt rate limit public" })
+  async listProductsByApplication(
+    @Param("applicationId") applicationId: string,
+    @Query() query: ListApplicationProductsQueryDto,
+  ) {
+    return this.productsService.listProductsByApplication(applicationId, query);
   }
 }
 

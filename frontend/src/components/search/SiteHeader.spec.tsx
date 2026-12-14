@@ -9,6 +9,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import SiteHeader from "./SiteHeader";
+import VehicleSelectionProvider from "../vehicles/VehicleSelectionProvider";
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn() }),
@@ -33,7 +34,7 @@ vi.mock("next/link", () => ({
 
 describe("SiteHeader", () => {
   it("render logo (link → /), SearchBox, SĐT/Zalo 0886706338", () => {
-    render(<SiteHeader />);
+    render(<VehicleSelectionProvider><SiteHeader /></VehicleSelectionProvider>);
     const logo = screen.getByRole("link", { name: /SeeCar Auto/ });
     expect(logo).toHaveAttribute("href", "/");
     expect(
@@ -45,7 +46,7 @@ describe("SiteHeader", () => {
   });
 
   it("không có link nào chứa /cart (desktop + mobile — FIX-P03-06)", () => {
-    const { container } = render(<SiteHeader />);
+    const { container } = render(<VehicleSelectionProvider><SiteHeader /></VehicleSelectionProvider>);
     expect(container.querySelectorAll('a[href*="/cart"]')).toHaveLength(0);
     const links = screen.getAllByRole("link");
     for (const link of links) {
@@ -54,7 +55,7 @@ describe("SiteHeader", () => {
   });
 
   it("sticky header + class responsive hiện diện (kiểm thật bằng CDP)", () => {
-    const { container } = render(<SiteHeader />);
+    const { container } = render(<VehicleSelectionProvider><SiteHeader /></VehicleSelectionProvider>);
     const header = container.querySelector("header");
     expect(header).not.toBeNull();
     expect(header?.className).toContain("sticky");

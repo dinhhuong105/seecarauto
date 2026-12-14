@@ -61,6 +61,7 @@ import {
   AdminProductsController,
   IdentifiersController,
   ProductsController,
+  VehicleApplicationProductsController,
 } from "../products/products.controller";
 import { PublicRateLimitGuard } from "../products/public-rate-limit.guard";
 import { AuditLogsController } from "./audit-logs.controller";
@@ -198,6 +199,12 @@ const SCANNED_CONTROLLERS: readonly ScannedController[] = [
     controller: ProductsController,
     file: "products/products.controller.ts",
     name: "ProductsController",
+  },
+  {
+    // M04-07 Step 3: public products-by-application, same file.
+    controller: VehicleApplicationProductsController,
+    file: "products/products.controller.ts",
+    name: "VehicleApplicationProductsController",
   },
   {
     // M03-03 Step 2: the public identifier lookup lives in the same
@@ -453,7 +460,7 @@ const EXPECTED_PUBLIC_ALLOWLIST_SIZE = 37;
 // ModelsController/AdminModelsController/VehiclePageController +
 // GenerationsController/AdminGenerationsController +
 // VariantsController/AdminVariantsController).
-const EXPECTED_HANDLER_COUNT = 80;
+const EXPECTED_HANDLER_COUNT = 81; // M04-07: +1 public products-by-application
 const EXPECTED_CATALOG_SIZE = 39;
 
 const METHOD_NAMES: Record<number, HttpMethod | undefined> = {
@@ -927,7 +934,7 @@ describe("guard coverage (M06-05, AC-05)", () => {
     }
   });
 
-  it("scans exactly 80 handlers (74 before M04-05 + Fitments 6)", () => {
+  it("scans exactly 81 handlers (80 before M04-07 + products-by-application 1)", () => {
     expect(handlers).toHaveLength(EXPECTED_HANDLER_COUNT);
   });
 
@@ -1002,7 +1009,7 @@ describe("guard coverage (M06-05, AC-05)", () => {
     expect(violations).toEqual([]);
     const groups = results.map((entry) => entry.result.group);
     expect(groups.filter((group) => group === "b-permission")).toHaveLength(54);
-    expect(groups.filter((group) => group === "a-public")).toHaveLength(22);
+    expect(groups.filter((group) => group === "a-public")).toHaveLength(23); // M04-07 +1
     expect(groups.filter((group) => group === "c-jwt-only")).toHaveLength(2);
     expect(groups.filter((group) => group === "system")).toHaveLength(2);
   });
@@ -1089,7 +1096,7 @@ describe("guard coverage (M06-05, AC-05)", () => {
     expect(missing).toEqual([]);
   });
 
-  it("discovers exactly the 25 production @Controller classes (FIX-05/FIX-06/FIX-07/FIX-08)", () => {
+  it("discovers exactly the 26 production @Controller classes (FIX-05/FIX-06/FIX-07/FIX-08)", () => {
     const srcDir = path.resolve(__dirname, "..");
     // FIX-08: the identities compared here are derived from the SAME
     // single SCANNED_CONTROLLERS structure that feeds scanController(),

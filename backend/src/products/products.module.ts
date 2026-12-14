@@ -8,6 +8,7 @@ import {
   AdminProductsController,
   IdentifiersController,
   ProductsController,
+  VehicleApplicationProductsController,
 } from "./products.controller";
 import { ProductsService } from "./products.service";
 import { PublicRateLimitGuard } from "./public-rate-limit.guard";
@@ -35,6 +36,7 @@ import { PublicRateLimitGuard } from "./public-rate-limit.guard";
     AdminProductsController,
     ProductsController,
     IdentifiersController,
+    VehicleApplicationProductsController,
   ],
   providers: [ProductsService, PublicRateLimitGuard],
   // PublicRateLimitGuard is exported so later public endpoints

@@ -521,8 +521,10 @@ export class MakesService {
    *  here (unlike brands/categories — do not "fix" this). */
   private async invalidateMakesCache(): Promise<boolean> {
     for (let attempt = 1; attempt <= MAX_INVALIDATION_ATTEMPTS; attempt++) {
-      const deleted = await this.cache.invalidateModule("vehicles");
-      if (deleted >= 0) return true;
+      // M04-07: products-by-application cache lives under products:
+      const deletedVehicles = await this.cache.invalidateModule("vehicles");
+      const deletedProducts = await this.cache.invalidateModule("products");
+      if (deletedVehicles >= 0 && deletedProducts >= 0) return true;
       this.logger.error(
         `Makes cache invalidation failed (attempt ${attempt}/${MAX_INVALIDATION_ATTEMPTS})`,
       );
