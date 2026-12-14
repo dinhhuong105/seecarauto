@@ -1,11 +1,11 @@
 # M04-07 HANDOFF — Public Vehicle Pages (Step 6, 14/12/2026)
 
-Trạng thái: **ACCEPTED — chờ Henry quyết commit/push/đóng task** (Step 6
-Final Acceptance & Handoff **ACCEPT WITH CONDITIONS**, ChatGPT PM
-14/12/2026; toàn bộ Steps 1–6 hoàn tất nghiệm thu). **Chưa DONE, chưa
-commit/push/merge, không
-chạm `main`/PR #3.** Base HEAD `4c8ff27a3402ab309fe500b8ebc105a1852c61e7`
-(M04-05 DONE), branch `feature/M03-02-categories-brands`.
+Trạng thái: **DONE (Henry xác nhận đóng 14/12/2026; commit gộp Steps 2–6
+`f17b10dba4f2ff468cc14a8e8884a1f10e562d92` đã push branch
+`feature/M03-02-categories-brands`, chưa merge, không chạm `main`/PR #3)**
+(Step 6 Final Acceptance & Handoff **ACCEPT WITH CONDITIONS**, ChatGPT PM
+14/12/2026; toàn bộ Steps 1–6 hoàn tất nghiệm thu). Base HEAD
+`4c8ff27a3402ab309fe500b8ebc105a1852c61e7` (M04-05 DONE).
 Henry duyệt PD-M07-01…06 theo khuyến nghị + triển khai liên tục 14/12/2026:
 full scope catalogue/hãng/dòng/selector; năm `?year=` (+`applicationId` khi
 chọn cấu hình cụ thể); filter category+brand+sort+pagination; General hiện
@@ -132,12 +132,11 @@ products/fitments thật **0/0**.
 | Dữ liệu phụ tùng/fitment kinh doanh thật | **0/0 — chưa xác minh tương thích**; empty không đồng nghĩa không có phụ tùng |
 | M04-06 Excel | Ngoài phạm vi |
 
-## Đề xuất commit (S6-C07 — Henry quyết riêng)
+## Commit / đóng task (S6-C07 — Henry quyết riêng)
 
-Khuyến nghị PM + tiền lệ M04-04/M04-05: **một commit gộp toàn bộ M04-07**
-(backend + frontend + docs + handoff), push branch
-`feature/M03-02-categories-brands`, verify ls-remote; closure docs commit
-nhỏ sau khi Henry xác nhận DONE. Không merge, không chạm `main`/PR #3.
-Chưa thực hiện — PM đã nghiệm thu Step 6 ACCEPT WITH CONDITIONS
-14/12/2026; chờ Henry quyết commit gộp/push/đóng (DONE chỉ khi Henry
-xác nhận).
+Đã thực hiện theo quyết định Henry 14/12/2026: **một commit gộp toàn bộ
+M04-07** (backend + frontend + docs + handoff)
+`f17b10dba4f2ff468cc14a8e8884a1f10e562d92` đã push branch
+`feature/M03-02-categories-brands`; Henry xác nhận đóng **DONE**
+14/12/2026. Chưa merge, không chạm `main`/PR #3. Verdict Steps 1–6 và
+GAP/giới hạn bảo lưu ở trên giữ nguyên.
