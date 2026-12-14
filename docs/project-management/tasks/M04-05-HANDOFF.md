@@ -1,7 +1,7 @@
-# M04-05 HANDOFF — Attach/Detach Fitment + Change Log (Step 6 ACCEPT WITH CONDITIONS)
+# M04-05 HANDOFF — Attach/Detach Fitment + Change Log (DONE — Henry xác nhận đóng 14/12/2026; Step 6 ACCEPT WITH CONDITIONS)
 
-Trạng thái: **ACCEPTED — chờ quyết định commit của Henry**
-(Step 6 ACCEPT WITH CONDITIONS, ChatGPT 13/12/2026). Chưa DONE, chưa commit/push/merge.
+Trạng thái: **DONE (Henry xác nhận đóng 14/12/2026; commit gộp Steps 2–6 `f2e2535` đã push branch `feature/M03-02-categories-brands`, chưa merge, không chạm `main`/PR #3)**
+(Step 6 ACCEPT WITH CONDITIONS, ChatGPT 13/12/2026).
 Branch `feature/M03-02-categories-brands`, base HEAD
 `5d288ddc38bbfb9b9b925f6626fc769b89f96d25` (M04-04 DONE).
 Hồ sơ làm việc: `~/workspace/seecar/m04-05/` (plan/checklist/
@@ -149,7 +149,10 @@ M  docs/ui-ux/RBAC_MATRIX.md bfc2ac09c763
 ?? docs/ui-ux/ADMIN_FITMENTS.md 973c9faa4f56
 ```
 
-Phương án commit trình Henry (chưa thực hiện):
+Phương án commit trình Henry — Henry đã chọn phương án 1 ngày
+14/12/2026, commit gộp `f2e2535` đã push branch
+`feature/M03-02-categories-brands` (chưa merge, không chạm
+`main`/PR #3); các phương án đã trình:
 1. **Khuyến nghị: một commit gộp Steps 2–6** + push branch hiện
    tại (tiền lệ M04-04 Henry đã chọn); merge `main`/PR #3 riêng.
 2. Tách commit backend/UI/docs — lịch sử rõ hơn, nhiều thao tác.
@@ -161,5 +164,7 @@ Chỉ sửa 6 file quản lý (`tasks/M04-05.md`, CHANGELOG,
 CURRENT_STATE, TASK_BOARD, PRODUCT_BACKLOG, SPRINT_PLAN) + tạo
 file handoff này; không sửa backend/UI/schema/migration/test/
 tài liệu kỹ thuật Step 5, không đồng bộ hàng loạt task khác.
-DONE chỉ ghi sau Henry xác nhận đóng + quyết định commit riêng
-(verdict Step 6 ACCEPT WITH CONDITIONS đã có 13/12/2026).
+DONE: Henry xác nhận đóng 14/12/2026, commit gộp `f2e2535` đã
+push branch `feature/M03-02-categories-brands` (verdict Step 6
+ACCEPT WITH CONDITIONS 13/12/2026); chưa merge, không chạm
+`main`/PR #3.

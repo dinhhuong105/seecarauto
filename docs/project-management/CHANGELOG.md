@@ -1,7 +1,7 @@
-## 13/12/2026 — M04-05 Steps 1–6 nghiệm thu, ACCEPTED — chờ quyết định commit của Henry (attach/detach fitment + change log)
+## 14/12/2026 — M04-05 DONE (Steps 1–6 nghiệm thu 13/12/2026; Henry xác nhận đóng 14/12/2026) (attach/detach fitment + change log)
 
 - Steps: 1 Discovery/Plan Rev02 ACCEPT WITH CONDITIONS; 2 Database ACCEPTED; 3 Backend API 6 operation ACCEPT WITH CONDITIONS (GAP-M05-AUDIT-01 CLOSED, audit FITMENT 8/37); 4 Admin UI ACCEPT WITH CONDITIONS (Vitest 802/802, CDP 11/11, GAP-M05-UI-01 OPEN phương án A); 5 Documentation & Formal Regression ACCEPT WITH CONDITIONS (OpenAPI 117 operationIds, tripwire pending 6→0, crosscheck 26/26; full E2E 767/767 assertions K-4 teardown INCOMPLETE exit 124, lint repo FAIL 19 lỗi cũ 0 mới). Henry duyệt PD-M05-01…06 + triển khai liên tục 13/12/2026.
-- Step 6 handoff `docs/project-management/tasks/M04-05-HANDOFF.md` + housekeeping phạm vi M04-05. Trạng thái: **ACCEPTED — chờ quyết định commit của Henry (Step 6 ACCEPT WITH CONDITIONS, ChatGPT 13/12/2026)**; chưa commit/push/merge, không chạm `main`/PR #3. Giới hạn bảo lưu: GAP-M05-UI-01 OPEN-A, K-4 OPEN, lint 19 cũ, GAP-1d-01 OPEN, implicit FK NOT VERIFIED, provenance UNKNOWN ngoài snapshot, selector không nhãn nguồn, dữ liệu tương thích thật chưa xác minh.
+- Step 6 handoff `docs/project-management/tasks/M04-05-HANDOFF.md` + housekeeping phạm vi M04-05. Trạng thái: **DONE (Henry xác nhận đóng 14/12/2026; commit gộp Steps 2–6 `f2e2535` đã push branch `feature/M03-02-categories-brands`, chưa merge, không chạm `main`/PR #3)** (Step 6 ACCEPT WITH CONDITIONS, ChatGPT 13/12/2026). Giới hạn bảo lưu: GAP-M05-UI-01 OPEN-A, K-4 OPEN, lint 19 cũ, GAP-1d-01 OPEN, implicit FK NOT VERIFIED, provenance UNKNOWN ngoài snapshot, selector không nhãn nguồn, dữ liệu tương thích thật chưa xác minh.
 
 ## 13/12/2026 — M04-04 DONE (Step 6 Final Acceptance & Handoff ACCEPT WITH CONDITIONS; Henry xác nhận đóng 13/12/2026)
 
