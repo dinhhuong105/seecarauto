@@ -177,7 +177,7 @@ Unique thêm: `UNIQUE NULLS NOT DISTINCT (make_id, model_id, generation_id, vari
 | created_at | TIMESTAMPTZ | NO | — | DEFAULT now() |
 | updated_at | TIMESTAMPTZ | NO | — | DEFAULT now() |
 
-Unique thêm: `UNIQUE(product_id, vehicle_application_id)` — chống fitment trùng.
+Unique thêm: `UNIQUE(product_id, vehicle_application_id)` — chống fitment trùng. Vòng đời FK (đối chiếu schema thật M04-05 Step 5): `product_id` ON DELETE CASCADE (hard-delete sản phẩm xóa fitment), `vehicle_application_id` ON DELETE RESTRICT (xóa cấu hình xe còn fitment bị chặn); ON UPDATE CASCADE cả hai.
 
 ## `fitment_change_logs` — Log thay đổi fitment (P0)
 
@@ -187,8 +187,8 @@ Unique thêm: `UNIQUE(product_id, vehicle_application_id)` — chống fitment t
 | product_id | UUID | NO | FK → `products.id` | Sản phẩm bị thay đổi fitment |
 | vehicle_application_id | UUID | NO | FK → `vehicle_applications.id` | Cấu hình xe liên quan |
 | action | fitment_action (enum) | NO | — | `ATTACH`, `DETACH` |
-| changed_by_admin_id | UUID | NO | — | Tài khoản admin thực hiện; **chưa có FK** (bảng users thuộc M02) |
-| created_at | TIMESTAMPTZ | NO | — | Thời điểm thay đổi; log chỉ ghi thêm, không sửa |
+| changed_by_admin_id | UUID | NO | FK → `users.id` | Tài khoản admin thực hiện; FK ON DELETE RESTRICT đã bổ sung ở M02 (xóa admin còn log bị chặn) |
+| created_at | TIMESTAMPTZ | NO | — | Thời điểm thay đổi; log append-only ở tầng API (không sửa/xóa qua API) nhưng không bất biến vĩnh viễn — hard-delete sản phẩm cascade-delete log (`product_id` ON DELETE CASCADE); `vehicle_application_id` ON DELETE RESTRICT |
 
 ## `url_redirects` — Redirect 301 cho slug đã công bố (P0)
 

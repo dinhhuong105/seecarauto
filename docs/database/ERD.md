@@ -373,10 +373,10 @@ Ràng buộc thêm:
 | `product_id` | UUID | NOT NULL, FK → `products.id` ON DELETE CASCADE | Sản phẩm bị thay đổi fitment |
 | `vehicle_application_id` | UUID | NOT NULL, FK → `vehicle_applications.id` ON DELETE RESTRICT | Cấu hình xe liên quan |
 | `action` | `fitment_action` | NOT NULL | Enum: `ATTACH`, `DETACH` |
-| `changed_by_admin_id` | UUID | NOT NULL, **chưa có FK** | Tài khoản admin thực hiện. FK tới bảng users sẽ được bổ sung ở M02 khi bảng users tồn tại (mục 4.18) |
+| `changed_by_admin_id` | UUID | NOT NULL, FK → `users.id` ON DELETE RESTRICT | Tài khoản admin thực hiện (FK đã bổ sung ở M02 khi bảng users tồn tại; xóa admin còn change log bị chặn) |
 | `created_at` | TIMESTAMPTZ | NOT NULL, DEFAULT now() | Thời điểm thay đổi (không có `updated_at` — log chỉ ghi thêm, không sửa) |
 
-FR liên quan: FR-033 (ghi ai, khi nào để truy vết khi khách khiếu nại mua nhầm). Log chỉ append — không cập nhật/xóa dòng log.
+FR liên quan: FR-033 (ghi ai, khi nào để truy vết khi khách khiếu nại mua nhầm). Log chỉ append **ở tầng API** (không operation cập nhật/xóa dòng log) nhưng không bất biến vĩnh viễn: hard-delete sản phẩm cascade-delete change log của sản phẩm (`product_id` ON DELETE CASCADE); `vehicle_application_id` và `changed_by_admin_id` đều ON DELETE RESTRICT (đối chiếu schema thật M04-05 Step 5).
 
 ### 4.15 `url_redirects` — Redirect 301 cho slug đã công bố (P0)
 
@@ -457,7 +457,7 @@ Quy tắc snapshot (mục 8): 4 cột `*_snapshot` là dữ liệu thuần, sao 
 | R-13 | `vehicle_generations` 1:N `vehicle_applications` | 1:N (nullable) | `vehicle_applications.generation_id` NULL, RESTRICT | NULL khi chưa phân biệt thế hệ |
 | R-14 | `vehicle_variants` 1:N `vehicle_applications` | 1:N (nullable) | `vehicle_applications.variant_id` NULL, RESTRICT | NULL khi chưa phân biệt phiên bản |
 | R-15 | `products` N:N `vehicle_applications` | N:N qua `product_vehicle_fitments` | UNIQUE(`product_id`, `vehicle_application_id`) | Quan hệ fitment — tra cứu 2 chiều (FR-030) |
-| R-16 | `products` 1:N `fitment_change_logs` | 1:N | `fitment_change_logs.product_id` NOT NULL, CASCADE | Log append-only |
+| R-16 | `products` 1:N `fitment_change_logs` | 1:N | `fitment_change_logs.product_id` NOT NULL, CASCADE | Log append-only ở tầng API; hard-delete product cascade-delete log |
 | R-17 | `vehicle_applications` 1:N `fitment_change_logs` | 1:N | `fitment_change_logs.vehicle_application_id` NOT NULL, RESTRICT | |
 | R-18 | `vehicle_makes` 1:N `product_identifiers` (issuer OEM) | 1:N (nullable) | `product_identifiers.issuing_make_id` NULL, RESTRICT | Chỉ dùng cho OEM_NUMBER |
 | R-19 | `brands` 1:N `product_identifiers` (issuer MPN) | 1:N (nullable) | `product_identifiers.issuing_brand_id` NULL, RESTRICT | Chỉ dùng cho MANUFACTURER_PART_NUMBER / PART_NUMBER |

@@ -91,6 +91,10 @@ import {
   AdminApplicationsController,
   ApplicationsController,
 } from "../vehicles/applications.controller";
+import {
+  AdminApplicationFitmentsController,
+  FitmentsController,
+} from "../fitments/fitments.controller";
 
 // The catalog is read from the seed file as TEXT, not imported:
 // importing backend/prisma/seed-permissions.ts from a spec under src/
@@ -294,6 +298,17 @@ const SCANNED_CONTROLLERS: readonly ScannedController[] = [
     file: "vehicles/variants.controller.ts",
     name: "VariantsController",
   },
+  {
+    // M04-05 Step 3: two controllers in ONE file.
+    controller: FitmentsController,
+    file: "fitments/fitments.controller.ts",
+    name: "FitmentsController",
+  },
+  {
+    controller: AdminApplicationFitmentsController,
+    file: "fitments/fitments.controller.ts",
+    name: "AdminApplicationFitmentsController",
+  },
 ];
 
 // Identities compared with AST discovery — derived from the single
@@ -438,7 +453,7 @@ const EXPECTED_PUBLIC_ALLOWLIST_SIZE = 37;
 // ModelsController/AdminModelsController/VehiclePageController +
 // GenerationsController/AdminGenerationsController +
 // VariantsController/AdminVariantsController).
-const EXPECTED_HANDLER_COUNT = 74;
+const EXPECTED_HANDLER_COUNT = 80;
 const EXPECTED_CATALOG_SIZE = 39;
 
 const METHOD_NAMES: Record<number, HttpMethod | undefined> = {
@@ -912,8 +927,70 @@ describe("guard coverage (M06-05, AC-05)", () => {
     }
   });
 
-  it("scans exactly 74 handlers (App 2 + Auth 4 + Roles 6 + Catalog 1 + Users 4 + Products 7 + AuditLogs 1 + Categories 7 + Brands 7 + Identifiers 3 + Search 2 + Vehicles 30)", () => {
+  it("scans exactly 80 handlers (74 before M04-05 + Fitments 6)", () => {
     expect(handlers).toHaveLength(EXPECTED_HANDLER_COUNT);
+  });
+
+  it("every M04-05 OpenAPI operation has a scanned handler with the declared permission (Step 5 parity, pending allowlist removed)", () => {
+    // M04-05 Step 5 (S5-FIX-05): the 6 fitment admin operations are
+    // now declared in OpenAPI, so the Step 3 pending allowlist is
+    // gone. Both directions must hold with no allowlist: each
+    // operation is declared with its exact x-required-permission,
+    // has a real scanned handler carrying that exact permission,
+    // and is absent from the reverse-parity missing list.
+    const expected: readonly {
+      method: string;
+      path: string;
+      permission: string;
+    }[] = [
+      {
+        method: "POST",
+        path: "/admin/products/{productId}/fitments",
+        permission: "products.update",
+      },
+      {
+        method: "POST",
+        path: "/admin/products/{productId}/fitments/bulk",
+        permission: "products.update",
+      },
+      {
+        method: "DELETE",
+        path: "/admin/products/{productId}/fitments/{vehicleApplicationId}",
+        permission: "products.update",
+      },
+      {
+        method: "GET",
+        path: "/admin/products/{productId}/fitments",
+        permission: "products.view",
+      },
+      {
+        method: "GET",
+        path: "/admin/vehicles/applications/{applicationId}/fitments",
+        permission: "products.view",
+      },
+      {
+        method: "GET",
+        path: "/admin/products/{productId}/fitment-change-logs",
+        permission: "products.view",
+      },
+    ];
+    expect(expected).toHaveLength(6);
+    const handlerKeys = new Set(
+      handlers.map(
+        (h) =>
+          `${h.httpMethod.toUpperCase()} ${h.fullPath.replace("/api/v1", "")} ${h.permission ?? ""}`,
+      ),
+    );
+    const missing = openApiOperationsWithoutHandler(openApi, handlers);
+    for (const entry of expected) {
+      const operation =
+        openApi.paths[entry.path]?.[entry.method.toLowerCase() as HttpMethod];
+      expect(operation?.["x-required-permission"]).toBe(entry.permission);
+      expect(
+        handlerKeys.has(`${entry.method} ${entry.path} ${entry.permission}`),
+      ).toBe(true);
+      expect(missing).not.toContain(`${entry.method} /api/v1${entry.path}`);
+    }
   });
 
   it("classifies every handler into exactly one approved group", () => {
@@ -924,7 +1001,7 @@ describe("guard coverage (M06-05, AC-05)", () => {
     const violations = results.filter((entry) => !entry.result.ok);
     expect(violations).toEqual([]);
     const groups = results.map((entry) => entry.result.group);
-    expect(groups.filter((group) => group === "b-permission")).toHaveLength(48);
+    expect(groups.filter((group) => group === "b-permission")).toHaveLength(54);
     expect(groups.filter((group) => group === "a-public")).toHaveLength(22);
     expect(groups.filter((group) => group === "c-jwt-only")).toHaveLength(2);
     expect(groups.filter((group) => group === "system")).toHaveLength(2);

@@ -143,7 +143,7 @@ chưa chốt nhưng không chặn thiết kế).
 | M03-09 | Search UI | Ô tìm kiếm header + autocomplete (FR-037) + bộ lọc (FR-038) + không có kết quả (FR-040); kết hợp xe đã chọn (FR-039); dùng nền tảng UI M03-01 (G-05) | Critical | M03-08; M01-06; D-07; M03-01 (nền tảng UI, G-05) | IN_PROGRESS — Step 2 ACCEPTED 03/12/2026 ~12:06 (ChatGPT; Revision FIX-S2-RACE-01 65b16cf, parent 059610e; Steps ACCEPTED: Stage 1 Rev 04 + Plan Rev 05 ~05:48, Step 1 13fac7c ~09:57, Step 2 875dff4 → 4e10db0 → 059610e + Revision 65b16cf; AC-07 chưa PASS; AC-08P/B/C chưa PASS, chờ RQ-61; Steps 3–4 còn lại; brief M03-09.md; tổng 29/0/59/1 = 89 |
 | M03-10 | Reverse lookup (part → vehicles) | Tra cứu ngược: từ phụ tùng ra danh sách xe tương thích (FR-030) | High | M03-01, M04-05 | BACKLOG |
 
-## 6. M04 — Vehicle & Fitment (tuần 7–10) — M04-04 DONE 13/12/2026 (Step 6 ACCEPT WITH CONDITIONS); các dòng còn lại BACKLOG theo backlog này (ghi chú lệch dưới bảng)
+## 6. M04 — Vehicle & Fitment (tuần 7–10) — M04-04 DONE 13/12/2026; M04-05 ACCEPTED — chờ quyết định commit của Henry 13/12/2026; các dòng còn lại BACKLOG theo backlog này (ghi chú lệch dưới bảng)
 
 | Task | Tên | Mục tiêu / Phạm vi | Priority | Phụ thuộc | Trạng thái |
 | --- | --- | --- | --- | --- | --- |
@@ -151,7 +151,7 @@ chưa chốt nhưng không chặn thiết kế).
 | M04-02 | Vehicle models + generations | CRUD dòng xe + đời xe (FR-022) | Critical | M04-01 | BACKLOG |
 | M04-03 | Vehicle variants + engines | Biến thể + động cơ (FR-022) | High | M04-02 | BACKLOG |
 | M04-04 | vehicle_applications | Bảng đích fitment thống nhất (make/model bắt buộc; generation/variant/year nullable; UNIQUE NULLS NOT DISTINCT 5 cột); minimum new fitment Make + Model + Year theo PD-01; full-stack DB/API/Admin UI/docs | Critical | M02-01, M04-01 | DONE (Henry xác nhận đóng 13/12/2026 ~07:04 VN; commit gộp Steps 2–6 `9f73838` đã push branch `feature/M03-02-categories-brands`, chưa merge, không chạm `main`/PR #3) — Steps 1–3 ACCEPTED, Step 4–5 ACCEPT WITH CONDITIONS (12/12/2026), Step 6 ACCEPT WITH CONDITIONS (ChatGPT 13/12/2026 ~07:00 VN); AC-01…AC-14 PASS, AC-15 ACCEPT WITH CONDITIONS (K-4 + lint cũ); brief `tasks/M04-04.md`, handoff `tasks/M04-04-HANDOFF.md` |
-| M04-05 | product_vehicle_fitments + change log | Gắn/gỡ fitment (FR-027); log thay đổi (FR-033); không cột source/verification ở P0 (PD-09) | Critical | M03-01, M04-04; PD-09 | BACKLOG |
+| M04-05 | product_vehicle_fitments + change log | Gắn/gỡ fitment (FR-027); log thay đổi (FR-033); PD-M05-01…06 Henry duyệt 13/12/2026 | Critical | M03-01, M04-04 | ACCEPTED — chờ quyết định commit của Henry — Steps 1/3/4/5/6 ACCEPT WITH CONDITIONS, Step 2 ACCEPTED; brief `tasks/M04-05.md`, handoff `tasks/M04-05-HANDOFF.md`; GAP-M05-UI-01 OPEN-A, K-4 exit 124, lint FAIL 19 cũ |
 | M04-06 | Import Fitment Excel | Import Excel fitment (FR-032) | High | M04-05; D-03 | BACKLOG |
 | M04-07 | Vehicle selector UI | Bộ chọn hãng → dòng → đời (FR-024); xe được nhớ trong session (FR-025); trang xe (FR-023) | Critical | M04-01, M04-02; M01-04 | BACKLOG |
 | M04-08 | Fitment display + warnings (detail page) | Danh sách xe tương thích (FR-028); cảnh báo không tương thích (FR-029); thông báo khi chưa có dữ liệu fitment (FR-031) | Critical | M04-05, M03-01 | BACKLOG |

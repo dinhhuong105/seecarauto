@@ -19,6 +19,7 @@ import { UsersModule } from "./users/users.module";
 import { validateMeilisearchEnv } from "./search/meilisearch.config";
 import { validateSwaggerEnv } from "./swagger";
 import { VehiclesModule } from "./vehicles/vehicles.module";
+import { FitmentsModule } from "./fitments/fitments.module";
 
 @Module({
   imports: [
@@ -60,6 +61,8 @@ import { VehiclesModule } from "./vehicles/vehicles.module";
     // mutations + 1 admin list + 2 public). Models/generations/
     // variants/applications join this module in M04-02/M04-04.
     VehiclesModule,
+    // M04-05 Step 3: fitment attach/detach admin endpoints (6 ops).
+    FitmentsModule,
   ],
   controllers: [AppController],
   providers: [AppService],

@@ -20,6 +20,7 @@ import {
 import { useAdminAuth } from "../../../../lib/token-provider";
 import { DeleteProductDialog } from "../../../../components/products/DeleteProductDialog";
 import { ProductForm } from "../../../../components/products/ProductForm";
+import { ProductFitments } from "../../../../components/products/ProductFitments";
 
 /**
  * Edit/view product page (M03-01 B3-03, wireframe §4, AC-14).
@@ -270,6 +271,11 @@ export default function EditProductPage() {
             }
             onClearFormError={() => setFormError(null)}
             onSubmit={handleSubmit}
+          />
+          <ProductFitments
+            client={apiClient}
+            productId={detail.id}
+            canUpdate={canUpdate}
           />
         </div>
       ) : null}

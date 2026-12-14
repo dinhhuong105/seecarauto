@@ -122,6 +122,10 @@ components:
         message:
           type: string
           example: Số lượng phải từ 1 trở lên.
+        applicationId:
+          type: string
+          format: uuid
+          description: ID cấu hình xe liên quan (chỉ có trong details code APPLICATION_NOT_FOUND của fitment attach/bulk)
     PaginationMeta:
       type: object
       required: [page, limit, total, totalPages]
@@ -1067,6 +1071,163 @@ components:
         changedAt:
           type: string
           format: date-time
+    FitmentApplication:
+      type: object
+      description: "Cấu hình xe lồng trong response fitment admin (M04-05). year=null là cấu hình General áp dụng cho mọi năm của dòng xe. Không có createdAt/updatedAt trong object này."
+      required: [id, makeId, makeName, makeSlug, modelId, modelName, modelSlug, generationId, generationName, variantId, variantName, year, yearSource]
+      properties:
+        id: { type: string, format: uuid }
+        makeId: { type: string, format: uuid }
+        makeName: { type: string, example: Toyota }
+        makeSlug: { type: string, example: toyota }
+        modelId: { type: string, format: uuid }
+        modelName: { type: string, example: Vios }
+        modelSlug: { type: string, example: vios }
+        generationId: { type: [string, "null"], format: uuid }
+        generationName: { type: [string, "null"] }
+        variantId: { type: [string, "null"], format: uuid }
+        variantName: { type: [string, "null"] }
+        year:
+          type: [integer, "null"]
+          minimum: 1900
+          maximum: 2100
+          description: "Năm của cấu hình; null = General (mọi năm của dòng xe). Ý nghĩa của năm phụ thuộc yearSource."
+        yearSource:
+          type: string
+          enum: [NHTSA, VN, NHTSA_VN, GENERAL, UNKNOWN]
+          description: "Nguồn của year theo snapshot provenance cố định (M04-05): NHTSA = model-year từ NHTSA; VN = năm lưu hành tại Việt Nam (Henry chốt 13/12/2026, không phải model-year); NHTSA_VN = cả hai nguồn cùng xác nhận năm này; GENERAL = cấu hình chung year=null; UNKNOWN = không xác định được nguồn. Nhãn chỉ được gán khi application ID có trong snapshot VÀ tuple (makeSlug, modelSlug, year, generation/variant null) cùng updatedAt khớp snapshot; bản ghi do admin tạo/sửa, bản ghi khôi phục DB với UUID mới, hoặc cấu hình có generation/variant đều là UNKNOWN. Nguồn của năm xe không phải bằng chứng phụ tùng tương thích."
+    FitmentItem:
+      type: object
+      description: "Một bản ghi gắn phụ tùng với cấu hình xe (admin, M04-05)."
+      required: [id, productId, vehicleApplicationId, fitmentNote, createdAt, updatedAt, application]
+      properties:
+        id: { type: string, format: uuid }
+        productId: { type: string, format: uuid }
+        vehicleApplicationId: { type: string, format: uuid }
+        fitmentNote:
+          type: [string, "null"]
+          description: "Ghi chú fitment đã trim; chuỗi rỗng sau trim được lưu null; tối đa 2000 ký tự sau trim."
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        application: { $ref: '#/components/schemas/FitmentApplication' }
+    FitmentWarning:
+      type: object
+      description: "Cảnh báo chồng lấn sau attach/bulk attach: sản phẩm đang có cả fitment General (year=null) và fitment theo năm của cùng một dòng xe. Đây chỉ là cảnh báo, không phải lỗi; tính trên toàn bộ fitment hiện tại của sản phẩm sau khi gắn."
+      required: [code, modelId]
+      properties:
+        code:
+          type: string
+          enum: [GENERAL_YEAR_OVERLAP]
+        modelId: { type: string, format: uuid }
+    FitmentItemWithWarnings:
+      allOf:
+        - $ref: '#/components/schemas/FitmentItem'
+        - type: object
+          required: [warnings]
+          properties:
+            warnings:
+              type: array
+              items: { $ref: '#/components/schemas/FitmentWarning' }
+    FitmentItemWithProduct:
+      allOf:
+        - $ref: '#/components/schemas/FitmentItem'
+        - type: object
+          required: [product]
+          properties:
+            product:
+              type: object
+              description: "Sản phẩm của fitment, gồm cả sản phẩm đã soft-delete (deletedAt khác null)."
+              required: [id, sku, name, slug, status, deletedAt]
+              properties:
+                id: { type: string, format: uuid }
+                sku: { type: string, example: SCA-000123 }
+                name: { type: string, example: Bơm nước làm mát }
+                slug: { type: string, example: water-pump-aisin }
+                status: { type: string, enum: [DRAFT, PUBLISHED, HIDDEN] }
+                deletedAt: { type: [string, "null"], format: date-time }
+    AttachFitmentRequest:
+      type: object
+      required: [vehicleApplicationId]
+      properties:
+        vehicleApplicationId: { type: string, format: uuid }
+        fitmentNote:
+          type: [string, "null"]
+          description: "Ghi chú fitment; server trim hai đầu, rỗng sau trim thành null, tối đa 2000 ký tự sau trim (vượt → 400 VALIDATION_ERROR)."
+        confirmGeneral:
+          type: boolean
+          default: false
+          description: "Bắt buộc true khi cấu hình đích là General (year=null, áp dụng mọi năm của dòng xe); thiếu hoặc false → 400 VALIDATION_ERROR với details code GENERAL_CONFIRMATION_REQUIRED."
+    BulkAttachFitmentsRequest:
+      type: object
+      required: [vehicleApplicationIds]
+      properties:
+        vehicleApplicationIds:
+          type: array
+          minItems: 1
+          maxItems: 500
+          description: "Danh sách ID cấu hình xe; tối đa 500 ID đầu vào tính TRƯỚC khi dedupe (vượt → 400 VALIDATION_ERROR). Server dedupe không phân biệt hoa thường."
+          items: { type: string, format: uuid }
+        fitmentNote:
+          type: [string, "null"]
+          description: "Ghi chú áp dụng cho mọi fitment mới tạo trong lượt bulk; server trim hai đầu, rỗng sau trim thành null, tối đa 2000 ký tự sau trim (vượt → 400 VALIDATION_ERROR)."
+        confirmGeneral:
+          type: boolean
+          default: false
+          description: "Bắt buộc true nếu trong danh sách có bất kỳ cấu hình General nào (year=null), kể cả cấu hình đã gắn trước đó; thiếu hoặc false → 400 VALIDATION_ERROR với details code GENERAL_CONFIRMATION_REQUIRED."
+    BulkAttachResult:
+      type: object
+      description: "Kết quả bulk attach (atomic: hoặc gắn tất cả ID hợp lệ chưa gắn, hoặc không gắn gì khi có lỗi). ID đã gắn trước đó được tính skipped và không tạo change log/audit giả."
+      required: [requested, unique, attached, skipped, fitments, warnings]
+      properties:
+        requested:
+          type: integer
+          minimum: 1
+          description: Số ID đầu vào trước dedupe
+        unique:
+          type: integer
+          minimum: 1
+          description: Số ID sau dedupe không phân biệt hoa thường
+        attached:
+          type: integer
+          minimum: 0
+          description: Số fitment mới tạo trong lượt này
+        skipped:
+          type: integer
+          minimum: 0
+          description: Số ID duy nhất đã gắn từ trước, bỏ qua không ghi log giả
+        fitments:
+          type: array
+          description: Chỉ các fitment mới tạo trong lượt này
+          items: { $ref: '#/components/schemas/FitmentItem' }
+        warnings:
+          type: array
+          items: { $ref: '#/components/schemas/FitmentWarning' }
+    DetachFitmentResult:
+      type: object
+      required: [deleted, productId, vehicleApplicationId]
+      properties:
+        deleted:
+          type: boolean
+          enum: [true]
+        productId: { type: string, format: uuid }
+        vehicleApplicationId: { type: string, format: uuid }
+    FitmentChangeLogItem:
+      type: object
+      description: "Một dòng nhật ký thay đổi fitment của sản phẩm (append-only ở tầng API)."
+      required: [id, productId, vehicleApplicationId, action, changedByAdminId, changedByName, createdAt, application]
+      properties:
+        id: { type: string, format: uuid }
+        productId: { type: string, format: uuid }
+        vehicleApplicationId: { type: string, format: uuid }
+        action:
+          type: string
+          enum: [ATTACH, DETACH]
+        changedByAdminId: { type: string, format: uuid }
+        changedByName:
+          type: string
+          description: Username của admin thực hiện thay đổi
+        createdAt: { type: string, format: date-time }
+        application: { $ref: '#/components/schemas/FitmentApplication' }
     ImportStatus:
       type: object
       required: [importId, status]
@@ -1430,6 +1591,346 @@ paths:
               schema: { $ref: '#/components/schemas/Error' }
         '409':
           description: Sản phẩm đã có trong đơn hàng (chỉ được ẩn, không xóa)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+  /admin/products/{productId}/fitments:
+    post:
+      operationId: attachAdminProductFitment
+      tags: [Fitments]
+      summary: Gắn phụ tùng với một cấu hình xe (admin, M04-05)
+      description: "Gắn sản phẩm với một cấu hình xe. productId và vehicleApplicationId phải là UUID v4 (sai định dạng → 400 VALIDATION_ERROR). Sản phẩm không tồn tại hoặc đã soft-delete → 404 PRODUCT_NOT_FOUND. Cấu hình xe không tồn tại → 400 VALIDATION_ERROR với details code APPLICATION_NOT_FOUND. Cấu hình General (year=null, áp dụng mọi năm của dòng xe) bắt buộc confirmGeneral=true, nếu không → 400 VALIDATION_ERROR với details code GENERAL_CONFIRMATION_REQUIRED. fitmentNote được trim, rỗng thành null, tối đa 2000 ký tự sau trim. Đã gắn trước đó → 409 FITMENT_DUPLICATE. Response kèm warnings GENERAL_YEAR_OVERLAP nếu sản phẩm có cả fitment General và fitment theo năm của cùng dòng xe. application.yearSource cho biết nguồn của năm (NHTSA=model-year, VN=năm lưu hành tại Việt Nam, NHTSA_VN=cả hai, GENERAL, UNKNOWN theo snapshot provenance; nguồn năm xe không phải bằng chứng tương thích)."
+      x-required-permission: products.update
+      security: [{ AdminAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/ProductIdParam'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AttachFitmentRequest' }
+      responses:
+        '201':
+          description: Fitment đã tạo kèm warnings chồng lấn General/năm
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/FitmentItemWithWarnings' }
+        '400':
+          description: "Input không hợp lệ (VALIDATION_ERROR kèm details theo field; gồm APPLICATION_NOT_FOUND khi cấu hình xe không tồn tại và GENERAL_CONFIRMATION_REQUIRED khi gắn General mà chưa xác nhận)"
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '401':
+          description: Chưa đăng nhập (UNAUTHENTICATED)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '403':
+          description: Không có quyền products.update (FORBIDDEN)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404':
+          description: Sản phẩm không tồn tại hoặc đã soft-delete (PRODUCT_NOT_FOUND)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '409':
+          description: Phụ tùng đã được gắn với cấu hình xe này (FITMENT_DUPLICATE)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '415':
+          description: Content-Type không phải application/json (UNSUPPORTED_MEDIA_TYPE)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '429':
+          description: Vượt rate limit admin 300 lần/phút (RATE_LIMITED, kèm header Retry-After)
+          headers:
+            Retry-After:
+              description: Số giây nên chờ trước khi thử lại
+              schema: { type: string, example: "60" }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '503':
+          description: Xung đột khóa/giao dịch cơ sở dữ liệu hoặc lỗi tạm thời (DATABASE_DEADLOCK / DATABASE_LOCK_TIMEOUT / DATABASE_SERIALIZATION / SERVICE_UNAVAILABLE, kèm header Retry-After)
+          headers:
+            Retry-After:
+              description: Số giây nên chờ trước khi thử lại (mặc định 5)
+              schema: { type: string, example: "5" }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+    get:
+      operationId: listAdminProductFitments
+      tags: [Fitments]
+      summary: Danh sách fitment của một sản phẩm (admin, M04-05)
+      description: "Danh sách cấu hình xe đã gắn với sản phẩm. Sản phẩm đã soft-delete vẫn trả 200 (chỉ sản phẩm không tồn tại mới 404 PRODUCT_NOT_FOUND); productId sai định dạng UUID v4 → 400 VALIDATION_ERROR. Phân trang page/limit mặc định 1/20, limit tối đa 100, giá trị nguyên ngoài khoảng được clamp (page tối thiểu 1, limit 1–100), không phải số nguyên → 400. Sắp xếp: tên hãng tăng dần → tên dòng tăng dần → year tăng dần (null/General trước) → generationId tăng dần (null trước) → variantId tăng dần (null trước) → createdAt tăng dần → id tăng dần. application.yearSource cho biết nguồn của năm (NHTSA=model-year, VN=năm lưu hành tại Việt Nam, NHTSA_VN=cả hai, GENERAL, UNKNOWN theo snapshot provenance giới hạn; nguồn năm xe không phải bằng chứng tương thích)."
+      x-required-permission: products.view
+      security: [{ AdminAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/ProductIdParam'
+        - name: page
+          in: query
+          description: Trang, mặc định 1; số nguyên nhỏ hơn 1 được clamp về 1
+          schema: { type: integer, default: 1 }
+        - name: limit
+          in: query
+          description: Số bản ghi mỗi trang, mặc định 20; clamp vào khoảng 1–100
+          schema: { type: integer, default: 20 }
+      responses:
+        '200':
+          description: Danh sách fitment của sản phẩm + meta phân trang (kể cả khi sản phẩm đã soft-delete)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/FitmentItem' }
+                  meta: { $ref: '#/components/schemas/PaginationMeta' }
+        '400':
+          description: Input không hợp lệ (VALIDATION_ERROR kèm details theo field)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '401':
+          description: Chưa đăng nhập (UNAUTHENTICATED)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '403':
+          description: Không có quyền products.view (FORBIDDEN)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404':
+          description: Sản phẩm không tồn tại (PRODUCT_NOT_FOUND)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '429':
+          description: Vượt rate limit admin 300 lần/phút (RATE_LIMITED, kèm header Retry-After)
+          headers:
+            Retry-After:
+              description: Số giây nên chờ trước khi thử lại
+              schema: { type: string, example: "60" }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '503':
+          description: Không xác minh được quyền / lỗi tạm thời (SERVICE_UNAVAILABLE, kèm header Retry-After)
+          headers:
+            Retry-After:
+              description: Số giây nên chờ trước khi thử lại (mặc định 5)
+              schema: { type: string, example: "5" }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+  /admin/products/{productId}/fitments/bulk:
+    post:
+      operationId: bulkAttachAdminProductFitments
+      tags: [Fitments]
+      summary: Gắn phụ tùng với nhiều cấu hình xe (admin, M04-05)
+      description: "Gắn sản phẩm với nhiều cấu hình xe trong một giao dịch atomic (lỗi bất kỳ → không gắn gì). Tối đa 500 ID đầu vào tính trước khi dedupe; server dedupe không phân biệt hoa thường (requested = số ID đầu vào, unique = số sau dedupe). ID đã gắn trước đó tính vào skipped, không tạo change log/audit giả; fitments trong response chỉ gồm bản ghi mới tạo. ID cấu hình không tồn tại → 400 VALIDATION_ERROR với details code APPLICATION_NOT_FOUND liệt kê mọi ID thiếu. Nếu danh sách chứa cấu hình General (year=null) thì bắt buộc confirmGeneral=true, kể cả khi cấu hình đó đã gắn trước đó; thiếu xác nhận → 400 VALIDATION_ERROR với details code GENERAL_CONFIRMATION_REQUIRED. fitmentNote áp dụng cho mọi fitment mới, được trim, rỗng thành null, tối đa 2000 ký tự sau trim. Sản phẩm không tồn tại hoặc đã soft-delete → 404 PRODUCT_NOT_FOUND. Response kèm warnings GENERAL_YEAR_OVERLAP nếu sản phẩm có cả fitment General và fitment theo năm của cùng dòng xe."
+      x-required-permission: products.update
+      security: [{ AdminAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/ProductIdParam'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/BulkAttachFitmentsRequest' }
+      responses:
+        '200':
+          description: Kết quả bulk attach (requested/unique/attached/skipped, fitments mới tạo, warnings)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/BulkAttachResult' }
+        '400':
+          description: "Input không hợp lệ (VALIDATION_ERROR kèm details theo field; gồm APPLICATION_NOT_FOUND cho mọi ID cấu hình không tồn tại và GENERAL_CONFIRMATION_REQUIRED khi có General mà chưa xác nhận)"
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '401':
+          description: Chưa đăng nhập (UNAUTHENTICATED)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '403':
+          description: Không có quyền products.update (FORBIDDEN)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404':
+          description: Sản phẩm không tồn tại hoặc đã soft-delete (PRODUCT_NOT_FOUND)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '415':
+          description: Content-Type không phải application/json (UNSUPPORTED_MEDIA_TYPE)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '429':
+          description: Vượt rate limit admin 300 lần/phút (RATE_LIMITED, kèm header Retry-After)
+          headers:
+            Retry-After:
+              description: Số giây nên chờ trước khi thử lại
+              schema: { type: string, example: "60" }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '503':
+          description: Xung đột khóa/giao dịch cơ sở dữ liệu hoặc lỗi tạm thời (DATABASE_DEADLOCK / DATABASE_LOCK_TIMEOUT / DATABASE_SERIALIZATION / SERVICE_UNAVAILABLE, kèm header Retry-After)
+          headers:
+            Retry-After:
+              description: Số giây nên chờ trước khi thử lại (mặc định 5)
+              schema: { type: string, example: "5" }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+  /admin/products/{productId}/fitments/{vehicleApplicationId}:
+    delete:
+      operationId: detachAdminProductFitment
+      tags: [Fitments]
+      summary: Gỡ phụ tùng khỏi một cấu hình xe (admin, M04-05)
+      description: "Gỡ fitment giữa sản phẩm và cấu hình xe, ghi nhật ký DETACH. productId và vehicleApplicationId phải là UUID v4 (sai định dạng → 400 VALIDATION_ERROR). Sản phẩm không tồn tại hoặc đã soft-delete → 404 PRODUCT_NOT_FOUND. Cấu hình xe không tồn tại hoặc phụ tùng chưa gắn với cấu hình đó → 404 FITMENT_NOT_FOUND."
+      x-required-permission: products.update
+      security: [{ AdminAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/ProductIdParam'
+        - name: vehicleApplicationId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Đã gỡ fitment
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/DetachFitmentResult' }
+        '400':
+          description: id không phải UUID v4 (VALIDATION_ERROR kèm details theo field)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '401':
+          description: Chưa đăng nhập (UNAUTHENTICATED)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '403':
+          description: Không có quyền products.update (FORBIDDEN)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404':
+          description: Sản phẩm không tồn tại/đã soft-delete (PRODUCT_NOT_FOUND) hoặc chưa gắn với cấu hình xe này (FITMENT_NOT_FOUND)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '429':
+          description: Vượt rate limit admin 300 lần/phút (RATE_LIMITED, kèm header Retry-After)
+          headers:
+            Retry-After:
+              description: Số giây nên chờ trước khi thử lại
+              schema: { type: string, example: "60" }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '503':
+          description: Xung đột khóa/giao dịch cơ sở dữ liệu hoặc lỗi tạm thời (DATABASE_DEADLOCK / DATABASE_LOCK_TIMEOUT / DATABASE_SERIALIZATION / SERVICE_UNAVAILABLE, kèm header Retry-After)
+          headers:
+            Retry-After:
+              description: Số giây nên chờ trước khi thử lại (mặc định 5)
+              schema: { type: string, example: "5" }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+  /admin/products/{productId}/fitment-change-logs:
+    get:
+      operationId: listAdminProductFitmentChangeLogs
+      tags: [Fitments]
+      summary: Nhật ký thay đổi fitment của một sản phẩm (admin, M04-05)
+      description: "Lịch sử gắn/gỡ fitment của sản phẩm (ATTACH/DETACH, kèm username admin thực hiện). Sản phẩm đã soft-delete vẫn trả 200 (chỉ sản phẩm không tồn tại mới 404 PRODUCT_NOT_FOUND); productId sai định dạng UUID v4 → 400 VALIDATION_ERROR. Phân trang page/limit mặc định 1/20, limit tối đa 100, giá trị nguyên ngoài khoảng được clamp (page tối thiểu 1, limit 1–100), không phải số nguyên → 400. Sắp xếp createdAt giảm dần → id giảm dần (mới nhất trước). application.yearSource cho biết nguồn của năm (NHTSA=model-year, VN=năm lưu hành tại Việt Nam, NHTSA_VN=cả hai, GENERAL, UNKNOWN theo snapshot provenance giới hạn; nguồn năm xe không phải bằng chứng tương thích)."
+      x-required-permission: products.view
+      security: [{ AdminAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/ProductIdParam'
+        - name: page
+          in: query
+          description: Trang, mặc định 1; số nguyên nhỏ hơn 1 được clamp về 1
+          schema: { type: integer, default: 1 }
+        - name: limit
+          in: query
+          description: Số bản ghi mỗi trang, mặc định 20; clamp vào khoảng 1–100
+          schema: { type: integer, default: 20 }
+      responses:
+        '200':
+          description: Nhật ký thay đổi fitment + meta phân trang (kể cả khi sản phẩm đã soft-delete)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/FitmentChangeLogItem' }
+                  meta: { $ref: '#/components/schemas/PaginationMeta' }
+        '400':
+          description: Input không hợp lệ (VALIDATION_ERROR kèm details theo field)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '401':
+          description: Chưa đăng nhập (UNAUTHENTICATED)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '403':
+          description: Không có quyền products.view (FORBIDDEN)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404':
+          description: Sản phẩm không tồn tại (PRODUCT_NOT_FOUND)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '429':
+          description: Vượt rate limit admin 300 lần/phút (RATE_LIMITED, kèm header Retry-After)
+          headers:
+            Retry-After:
+              description: Số giây nên chờ trước khi thử lại
+              schema: { type: string, example: "60" }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '503':
+          description: Không xác minh được quyền / lỗi tạm thời (SERVICE_UNAVAILABLE, kèm header Retry-After)
+          headers:
+            Retry-After:
+              description: Số giây nên chờ trước khi thử lại (mặc định 5)
+              schema: { type: string, example: "5" }
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
@@ -2930,6 +3431,78 @@ paths:
               schema: { $ref: '#/components/schemas/Error' }
         '403':
           description: Không có quyền vehicles.view (FORBIDDEN)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '429':
+          description: Vượt rate limit admin 300 lần/phút (RATE_LIMITED, kèm header Retry-After)
+          headers:
+            Retry-After:
+              description: Số giây nên chờ trước khi thử lại
+              schema: { type: string, example: "60" }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '503':
+          description: Không xác minh được quyền / lỗi tạm thời (SERVICE_UNAVAILABLE, kèm header Retry-After)
+          headers:
+            Retry-After:
+              description: Số giây nên chờ trước khi thử lại (mặc định 5)
+              schema: { type: string, example: "5" }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+  /admin/vehicles/applications/{applicationId}/fitments:
+    get:
+      operationId: listAdminApplicationFitments
+      tags: [Fitments]
+      summary: Danh sách fitment của một cấu hình xe (admin, M04-05)
+      description: "Danh sách sản phẩm đã gắn với cấu hình xe, kèm tóm tắt sản phẩm (gồm cả sản phẩm đã soft-delete, deletedAt khác null). Cấu hình xe không tồn tại → 404 APPLICATION_NOT_FOUND; applicationId sai định dạng UUID v4 → 400 VALIDATION_ERROR. Phân trang page/limit mặc định 1/20, limit tối đa 100, giá trị nguyên ngoài khoảng được clamp (page tối thiểu 1, limit 1–100), không phải số nguyên → 400. Sắp xếp: tên sản phẩm tăng dần → createdAt tăng dần → id tăng dần. application.yearSource cho biết nguồn của năm (NHTSA=model-year, VN=năm lưu hành tại Việt Nam, NHTSA_VN=cả hai, GENERAL, UNKNOWN theo snapshot provenance giới hạn; nguồn năm xe không phải bằng chứng tương thích)."
+      x-required-permission: products.view
+      security: [{ AdminAuth: [] }]
+      parameters:
+        - name: applicationId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: page
+          in: query
+          description: Trang, mặc định 1; số nguyên nhỏ hơn 1 được clamp về 1
+          schema: { type: integer, default: 1 }
+        - name: limit
+          in: query
+          description: Số bản ghi mỗi trang, mặc định 20; clamp vào khoảng 1–100
+          schema: { type: integer, default: 20 }
+      responses:
+        '200':
+          description: Danh sách fitment của cấu hình xe + meta phân trang
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/FitmentItemWithProduct' }
+                  meta: { $ref: '#/components/schemas/PaginationMeta' }
+        '400':
+          description: Input không hợp lệ (VALIDATION_ERROR kèm details theo field)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '401':
+          description: Chưa đăng nhập (UNAUTHENTICATED)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '403':
+          description: Không có quyền products.view (FORBIDDEN)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404':
+          description: Cấu hình xe không tồn tại (APPLICATION_NOT_FOUND)
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }

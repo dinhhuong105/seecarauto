@@ -76,12 +76,24 @@ export const RBAC_AUDIT_ACTIONS = [
   "application.general_created",
   "application.updated",
   "application.deleted",
+  // M04-05 Step 3 (S3-FIX-05): fitment actions, entityType FITMENT
+  // (read side already declares FITMENT; no migration).
+  "fitment.attached",
+  "fitment.detached",
+  "fitment.bulk_attached",
 ] as const;
 
 export type RbacAuditAction = (typeof RBAC_AUDIT_ACTIONS)[number];
 
 export type RbacAuditEntityType =
-  "ROLE" | "USER" | "PRODUCT" | "CATEGORY" | "BRAND" | "MAKE" | "VEHICLE";
+  | "ROLE"
+  | "USER"
+  | "PRODUCT"
+  | "CATEGORY"
+  | "BRAND"
+  | "MAKE"
+  | "VEHICLE"
+  | "FITMENT";
 
 export interface RbacAuditInput {
   actorId: string;
@@ -166,20 +178,22 @@ export async function recordRbacAudit(
     "role.",
   )
     ? "ROLE"
-    : input.action.startsWith("product.")
-      ? "PRODUCT"
-      : input.action.startsWith("category.")
-        ? "CATEGORY"
-        : input.action.startsWith("brand.")
-          ? "BRAND"
-          : input.action.startsWith("make.")
-            ? "MAKE"
-            : input.action.startsWith("model.") ||
-                input.action.startsWith("generation.") ||
-                input.action.startsWith("variant.") ||
-                input.action.startsWith("application.")
-              ? "VEHICLE"
-              : "USER";
+    : input.action.startsWith("fitment.")
+      ? "FITMENT"
+      : input.action.startsWith("product.")
+        ? "PRODUCT"
+        : input.action.startsWith("category.")
+          ? "CATEGORY"
+          : input.action.startsWith("brand.")
+            ? "BRAND"
+            : input.action.startsWith("make.")
+              ? "MAKE"
+              : input.action.startsWith("model.") ||
+                  input.action.startsWith("generation.") ||
+                  input.action.startsWith("variant.") ||
+                  input.action.startsWith("application.")
+                ? "VEHICLE"
+                : "USER";
   if (input.entityType !== expectedEntityType) {
     throw RbacException.validationError([
       {
